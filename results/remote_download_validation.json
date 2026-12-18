@@ -1,0 +1,14 @@
+{
+  "public_url": "https://github.com/maxkss/genai-text-removal/releases/download/a6000-v1/a6000_pretrained_test.zip",
+  "anonymous_download": true,
+  "download_sha256": "d2ce4d3a8ff21a32c14c80604f34e88eda136daa4b934ddfad1959929bb9b5d3",
+  "bytes": 197047673,
+  "checkpoints": 6,
+  "test_samples": 1000,
+  "all_bundle_hashes_verified": true,
+  "cache_reuse_without_network": true,
+  "public_notebook_matches_workspace": true,
+  "notebook_sha256": "d5282f0ddb09847372aa5ff81d8740f462311c91a21752f5d79feb3b621bf0e4",
+  "colab_execution": false,
+  "scope": "Actual unauthenticated public download, complete bundle verification, notebook byte comparison; no Colab browser execution"
+}
