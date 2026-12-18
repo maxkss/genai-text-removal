@@ -26,7 +26,9 @@ md('''# 한·영 문자 제거와 배경 복원: 두 학습 조건 비교
 code('''from pathlib import Path
 import os, sys, json, subprocess, hashlib, zipfile
 
-WORK = Path('/content/genai_text_removal')
+NOTEBOOK_VERSION = '2026-12-18.2'
+print('Notebook version:', NOTEBOOK_VERSION)
+WORK = Path('/content/genai_text_removal').resolve()
 WORK.mkdir(parents=True, exist_ok=True)
 os.chdir(WORK)
 # Colab이 제공한 장치만 사용합니다. 서버의 물리 GPU UUID 검사를 호출하지 않습니다.
@@ -38,7 +40,7 @@ for folder in ['src/text_removal', 'scripts', 'configs', 'results', 'runs']:
     Path(folder).mkdir(parents=True, exist_ok=True)
 
 def command(*args):
-    subprocess.run([str(a) for a in args], check=True)
+    subprocess.run([str(a) for a in args], check=True, cwd=WORK)
 ''')
 md('''## 1. 전체 소스 준비
 아래 셀은 기존 프로젝트 구현을 파일로 저장합니다. 수정 없이 순서대로 실행하세요.
@@ -75,6 +77,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 ''')
 md('''## 3. 실험 설정
+아래 셀 전체를 실행해야 모드와 경로가 함께 설정됩니다. `ACTION` 한 줄만 따로 실행하지 마세요. 셀이 출력하는 실행 모드와 절대 데이터 경로를 확인하세요.
 기본값은 `ACTION="pretrained"`입니다. `ACTION="train"`으로 바꾸면 직접 학습하며 `TRAIN_MODE`가 적용됩니다. 가중치 모드에서 표시하는 학습곡선은 A6000의 기존 학습 로그이고, 평가 표·복원 이미지는 현재 런타임에서 새로 계산합니다. 모델 선택에는 validation만 사용하고 test는 학습 완료 후 평가합니다. 테스트 결과를 본 뒤 설정을 바꾸어 같은 테스트를 다시 선택 기준으로 사용하지 마세요.
 
 동일 seed의 A/B는 초기 생성기·데이터 순서·batch·epoch가 같습니다. full은 원래 설정인 batch 64를 사용합니다. 메모리가 부족해 batch를 바꾸면 별도 실험으로 이름을 바꾸고 두 조건에 동일하게 적용하세요.''')
@@ -93,10 +96,10 @@ settings = {
     'pilot': dict(counts=[1000,200,200], epochs=10, seeds=[42], batch=16, warmup=3),
     'full': dict(counts=[10000,1000,1000], epochs=30, seeds=[42,43,44], batch=64, warmup=3),
 }[MODE]
-BUNDLE_ROOT = Path('pretrained/a6000_v1')
-DATA = BUNDLE_ROOT / 'data/full' if ACTION == 'pretrained' else Path('data') / MODE
-OUT = Path('results') / f'colab_{MODE}_{EXPERIMENT}'
-RUNS = BUNDLE_ROOT / 'runs' if ACTION == 'pretrained' else Path('runs') / f'colab_{MODE}_{EXPERIMENT}'
+BUNDLE_ROOT = WORK / 'pretrained/a6000_v1'
+DATA = BUNDLE_ROOT / 'data/full' if ACTION == 'pretrained' else WORK / 'data' / MODE
+OUT = WORK / 'results' / f'colab_{MODE}_{EXPERIMENT}'
+RUNS = BUNDLE_ROOT / 'runs' if ACTION == 'pretrained' else WORK / 'runs' / f'colab_{MODE}_{EXPERIMENT}'
 OUT.mkdir(parents=True, exist_ok=True)
 if ACTION == 'train': RUNS.mkdir(parents=True, exist_ok=True)
 def run_folder(condition, seed):
@@ -107,6 +110,31 @@ if record_path.exists():
     assert json.loads(record_path.read_text()) == record, '설정 변경 시 새 EXPERIMENT 사용'
 record_path.write_text(json.dumps(record, indent=2))
 print(record)
+print('선택한 실행:', 'A6000 가중치 평가 (학습 생략)' if ACTION == 'pretrained' else f'직접 학습: {MODE}')
+print('데이터 경로:', DATA)
+print('결과 경로:', OUT)
+
+def prepare_training_data(root, counts, natural_manifest=None):
+    root = Path(root)
+    if (root/'manifest.jsonl').exists():
+        generation = json.loads((root/'generation.json').read_text())
+        expected_natural = .8 if natural_manifest else 0
+        if generation['counts'] != list(counts) or generation['seed'] != 42 or generation['natural_fraction'] != expected_natural:
+            raise RuntimeError(f'기존 데이터 설정이 다릅니다: {root}. 별도 경로를 사용하세요.')
+        print('기존 데이터 검증 후 재사용:', root)
+        return validate(root)
+    return prepare(root, tuple(counts), natural_manifest=natural_manifest)
+
+def require_ready(previous_step, *paths):
+    expected_mode = 'pretrained' if ACTION == 'pretrained' else TRAIN_MODE
+    expected_data = BUNDLE_ROOT/'data/full' if ACTION == 'pretrained' else WORK/'data'/TRAIN_MODE
+    if MODE != expected_mode or DATA != expected_data or record['action'] != ACTION:
+        raise RuntimeError('실행 설정이 서로 다릅니다. 3. 실험 설정 셀 전체를 다시 실행한 뒤 순서대로 진행하세요.')
+    missing = [str(path) for path in paths if not Path(path).is_file()]
+    if missing:
+        raise RuntimeError(f'{previous_step} 단계를 먼저 정상 완료해야 합니다. '
+                           f'ACTION={ACTION}, MODE={MODE}. 없는 파일: {missing}. '
+                           '앞선 셀에서 가장 처음 발생한 오류를 해결한 뒤 다시 실행하세요.')
 ''')
 md('''### A6000 가중치 패키지 불러오기 (기본 모드)
 `BUNDLE_URL`의 공개 GitHub Release에서 패키지를 자동 다운로드합니다. 기존 `BUNDLE_PATH` 파일의 SHA256이 맞으면 다시 다운로드하지 않습니다. 다운로드 중단이나 해시 불일치 시 불완전한 파일을 사용하지 않습니다. 기존 6개 체크포인트를 수정하지 않고 사용합니다.
@@ -123,15 +151,15 @@ else:
 """.replace('EXPECTED_BUNDLE_SHA256', repr(bundle_hash)))
 md('''## 4. 직접 학습 모드의 데이터 생성·검증과 Telea 캐시
 `pretrained`에서는 이 준비 과정을 건너뜁니다. 테스트 평가 시 Telea 기준선은 현재 런타임에서 계산합니다.
-한 배경에 한·영 이미지 한 쌍을 만듭니다. 원본 배경과 문장을 분할하고, 이진 마스크·마스크 밖 원본 일치·파일 해시를 검사합니다. 기본 pilot은 서버의 파일럿 생성 절차입니다. full은 기존 파일럿 분할을 보존하면서 근접 중복을 검사해 확장합니다. 자연 이미지에 원래 있던 문자는 제거 대상이 아닙니다.''')
+한 배경에 한·영 이미지 한 쌍을 만듭니다. 마스크 면적을 맞출 수 없는 배치는 양쪽 문자 배치를 함께 다시 추출하며, 면적 차이 제한(2.5%p)은 유지합니다. 이미 생성에 성공한 데이터는 재검증 후 재사용하고, manifest 생성 전에 실패했다면 같은 셀을 다시 실행해 생성을 완료할 수 있습니다. 원본 배경과 문장을 분할하고, 이진 마스크·마스크 밖 원본 일치·파일 해시를 검사합니다. 기본 pilot은 서버의 파일럿 생성 절차입니다. full은 기존 파일럿 분할을 보존하면서 근접 중복을 검사해 확장합니다. 자연 이미지에 원래 있던 문자는 제거 대상이 아닙니다.''')
 code('''if ACTION == 'train':
     if MODE != 'smoke':
         command(sys.executable, 'scripts/fetch_coco.py', '--count', 5000 if MODE == 'full' else 560)
     if MODE == 'full':
-        prepare('data/pilot', (1000,200,200), natural_manifest='data/coco/sources.json')
+        prepare_training_data(WORK/'data/pilot', (1000,200,200), natural_manifest=WORK/'data/coco/sources.json')
         command(sys.executable, 'scripts/prepare_full.py')
     else:
-        prepare(DATA, tuple(settings['counts']), natural_manifest=None if MODE == 'smoke' else 'data/coco/sources.json')
+        prepare_training_data(DATA, tuple(settings['counts']), natural_manifest=None if MODE == 'smoke' else WORK/'data/coco/sources.json')
     validation = validate(DATA)
     assert validation['integrity'] == 'passed'
     display(validation)
@@ -141,6 +169,7 @@ code('''if ACTION == 'train':
     records = [json.loads(line) for line in (DATA / 'manifest.jsonl').read_text().splitlines()]
     display(pd.DataFrame(records).groupby(['split','language']).size().rename('samples').to_frame())
 else:
+    require_ready('A6000 가중치 패키지 불러오기', DATA/'manifest.jsonl')
     print('기존 테스트 데이터를 사용합니다. 데이터 생성·Telea 캐시·학습용 패킹을 건너뜁니다.')
     records = [json.loads(line) for line in (DATA / 'manifest.jsonl').read_text().splitlines()]
     display(pd.DataFrame([r for r in records if r['split']=='test']).groupby('language').size().rename('test samples').to_frame())
@@ -148,7 +177,8 @@ else:
 md('''## 5. 가중치 선택 또는 두 조건 실제 학습
 `pretrained`에서는 학습을 건너뛰고 원본 가중치를 선택합니다. 아래 학습 설명은 `train`에만 해당합니다.
 매 epoch 학습 L1, 진단 표본 train MAE, 전체 validation MAE를 기록합니다. 검증 MAE가 가장 낮은 체크포인트를 선택합니다. 중단 후 같은 설정으로 이 셀을 다시 실행하면 마지막 저장 epoch에서 재개합니다. `train_loss`는 기울기·적대적 항을 합친 총손실이 아니라 기록된 L1 항입니다.''')
-code('''if ACTION == 'train':
+code('''require_ready('데이터 준비 또는 가중치 패키지 불러오기', DATA/'manifest.jsonl')
+if ACTION == 'train':
     checkpoints = []
     for seed in settings['seeds']:
         for condition in ['l1', 'gan']:
@@ -163,6 +193,8 @@ code('''if ACTION == 'train':
             state = folder / 'status.json'
             if (folder / 'config.json').exists():
                 previous = json.loads((folder / 'config.json').read_text())
+                for key in ('data', 'out'):
+                    previous[key] = str((WORK / previous[key]).resolve())
                 assert all(previous.get(k) == v for k,v in cfg.items()), '기존 실행 설정 불일치'
                 assert previous['manifest_sha256'] == sha(DATA / 'manifest.jsonl')
             if state.exists() and json.loads(state.read_text())['status'] == 'completed':
@@ -185,7 +217,9 @@ else:
 ''')
 md('''## 6. 학습 곡선과 검증 기준 모델 선택
 train 곡선은 고정 최대 256장의 진단 표본입니다. 모든 학습 이미지가 최적화에 사용됩니다. 선택한 체크포인트 해시를 test 평가 전에 고정합니다.''')
-code('''print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
+code('''require_ready('가중치 선택 또는 두 조건 학습', DATA/'manifest.jsonl',
+              *[run_folder(c,s)/'metrics.jsonl' for s in settings['seeds'] for c in ['l1','gan']])
+print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
 fig, axes = plt.subplots(1,2, figsize=(12,4))
 for ax, condition in zip(axes, ['l1','gan']):
     for seed in settings['seeds']:
@@ -198,12 +232,15 @@ frozen = dict(checkpoints={p:sha(p) for p in checkpoints}, manifest_sha256=sha(D
               selection='minimum validation masked MAE', test_used_for_selection=False, training_origin='A6000' if ACTION=='pretrained' else 'current runtime')
 fpath = OUT / 'frozen_selection.json'
 if fpath.exists():
-    assert json.loads(fpath.read_text()) == frozen, '테스트 평가 후 모델 변경: 별도 연구로 분리하세요.'
+    previous = json.loads(fpath.read_text())
+    previous['checkpoints'] = {str((WORK/p).resolve()):h for p,h in previous['checkpoints'].items()}
+    assert previous == frozen, '테스트 평가 후 모델 변경: 별도 연구로 분리하세요.'
 fpath.write_text(json.dumps(frozen, indent=2))
 ''')
 md('''## 7. 최종 테스트 평가
 기준선과 모든 모델을 같은 테스트 이미지에서 평가합니다. MAE↓, PSNR↑, LPIPS↓. 전체 SSIM은 마스크 밖 원본 복사의 영향을 받으므로 보조 지표입니다. LPIPS는 텍스트 합집합 bbox + 16px 여백을 128×128로 맞춘 AlexNet v0.1입니다. 첫 실행에는 가중치를 내려받습니다.''')
-code('''evaluate(str(DATA), checkpoints, str(OUT/'test'), device=DEVICE, split='test', with_lpips=True)
+code('''require_ready('가중치 선택 또는 두 조건 학습', DATA/'manifest.jsonl', *checkpoints)
+evaluate(str(DATA), checkpoints, str(OUT/'test'), device=DEVICE, split='test', with_lpips=True)
 df = pd.read_csv(OUT / 'test/per_sample.csv')
 metric_names = ['masked_mae','masked_psnr','ssim','roi_lpips','boundary_mae']
 assert len(df) == settings['counts'][2] * (1 + len(checkpoints))
@@ -288,26 +325,29 @@ OCR·번역·실제 촬영 환경은 검증하지 않았습니다. 이 모델은
 
 **별도 서버 실험 참고값(Colab 실행 결과 아님):** 테스트 1,000장/3개 시드에서 Telea MAE 0.086535, L1 보정 0.078597, GAN 보정 0.079589. ROI LPIPS는 각각 0.17934, 0.16730, 0.16399였습니다. 직접 학습 pilot 결과와 같은 실험으로 취급하지 않습니다. pretrained 모드에서는 동일한 체크포인트와 테스트 입력으로 재평가하되 라이브러리·장치 차이에 따른 수치 차이를 확인합니다.''')
 md('''## 11. 재현 정보·결과 저장
+이 셀은 7번 평가 셀이 성공한 뒤 실행합니다. 앞선 셀에 오류가 있으면 가장 처음 발생한 오류부터 해결하세요. 가중치 모드에서는 `data/pilot`을 사용하지 않습니다.
 설정, 코드 해시, 패키지 버전, 학습 로그, 체크포인트, 평가 결과를 ZIP으로 저장합니다. 원본 데이터는 크기와 개별 이미지 이용 조건을 고려해 ZIP에 포함하지 않고 manifest와 출처 목록을 보존합니다. ZIP은 결과 보관용이며, 재개하려면 같은 데이터도 준비해야 합니다. 노트북 자체는 Colab의 `파일 → 다운로드 → .ipynb 다운로드`로 **실행 출력이 포함된 버전**을 별도로 저장하세요.''')
-code('''provenance = dict(platform=sys.platform, python=sys.version, torch=torch.__version__,
+code('''require_ready('7. 최종 테스트 평가', OUT/'test/summary.json', OUT/'test/per_sample.csv',
+              OUT/'test/comparison.jpg', DATA/'manifest.jsonl')
+provenance = dict(platform=sys.platform, python=sys.version, torch=torch.__version__,
                   device=torch.cuda.get_device_name(0) if DEVICE=='cuda' else 'cpu',
                   manifest_sha256=sha(DATA/'manifest.jsonl'), experiment=record,
                   training_origin='A6000' if ACTION=='pretrained' else 'current runtime',
                   evaluation_origin='current runtime',
-                  source_sha256={str(p):sha(p) for p in Path('src').rglob('*.py')})
+                  source_sha256={str(p.relative_to(WORK)):sha(p) for p in (WORK/'src').rglob('*.py')})
 (OUT/'provenance.json').write_text(json.dumps(provenance,indent=2))
 from importlib.metadata import distributions
 (OUT/'installed-packages.txt').write_text(chr(10).join(sorted(
     f"{d.metadata['Name']}=={d.version}" for d in distributions() if d.metadata['Name'])))
 archive = WORK / f'colab_{MODE}_{EXPERIMENT}_results.zip'
 with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
-    for folder in [OUT,RUNS,Path('src'),Path('scripts')]:
+    for folder in [OUT,RUNS,WORK/'src',WORK/'scripts']:
         for path in folder.rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts:
-                z.write(path, str(path))
+                z.write(path, str(path.relative_to(WORK)))
     for path in [DATA/'manifest.jsonl', DATA/'validation.json', DATA/'generation.json',
-                 BUNDLE_ROOT/'data/coco/sources.json' if ACTION=='pretrained' else Path('data/coco/sources.json'), Path('pyproject.toml')]:
-        if path.exists(): z.write(path,str(path))
+                 BUNDLE_ROOT/'data/coco/sources.json' if ACTION=='pretrained' else WORK/'data/coco/sources.json', WORK/'pyproject.toml']:
+        if path.exists(): z.write(path,str(path.relative_to(WORK)))
 print('저장:', archive, 'bytes:', archive.stat().st_size)
 from google.colab import files
 files.download(str(archive))

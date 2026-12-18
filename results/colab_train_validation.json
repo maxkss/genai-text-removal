@@ -2,9 +2,9 @@
   "mode": "train",
   "device": "cpu",
   "colab_execution": false,
-  "work": "/tmp/colab-train-1p7sz2xv",
+  "work": "/tmp/colab-train-y4wi09tp",
   "rows": 48,
   "passed": true,
-  "seconds": 35.57658187299967,
-  "notebook_sha256": "6a404db555ba2d2bac978d75583ae22c60d97418fed3d7ad59f652e1cb3fb6c1"
+  "seconds": 48.740059457719326,
+  "notebook_sha256": "18f7bd8a584ee2c3ac9450ca14c2e4bd6f9fede4e2316295e1ef1b48ae773d94"
 }

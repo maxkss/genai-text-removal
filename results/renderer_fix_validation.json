@@ -1,0 +1,10 @@
+{
+  "samples": 1400,
+  "integrity": "passed",
+  "new_start_samples": 83,
+  "max_pair_mask_difference": 0.024993896484375,
+  "seconds": 50.881585685536265,
+  "renderer_sha256": "f18d12734b7e13a1087f9405532e6dd165796cd0cb9a8dca431727664d339392",
+  "colab_execution": false,
+  "scope": "Fresh 1000/200/200 pilot generation on local server fonts; Colab environment not reproduced"
+}

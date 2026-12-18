@@ -44,6 +44,10 @@ def font_check(fonts):
             raise ValueError(f'Missing glyphs {p}: {missing}')
 
 
+class MaskRenderError(RuntimeError):
+    """A sampled text layout cannot satisfy the required mask constraints."""
+
+
 def render(background, text, font_path, seed, target_ratio=None):
     rng = np.random.default_rng(seed)
     for _ in range(100):
@@ -78,7 +82,20 @@ def render(background, text, font_path, seed, target_ratio=None):
         src = Image.alpha_composite(background.convert('RGBA'), layer).convert('RGB')
         return src, Image.fromarray(mask*255), dict(mask_ratio=ratio, font_size=size,
                     stroke=stroke, dilation=radius, effect_pixels=int((alpha>0).sum()))
-    raise RuntimeError(f'Cannot render valid matched mask: {text}')
+    raise MaskRenderError(f'Cannot render valid matched mask: {text}')
+
+
+def render_pair(background, texts, font_path, seed, max_attempts=30):
+    """Resample both layouts if the first language's area cannot be matched."""
+    for attempt in range(max_attempts):
+        pair_seed = seed + attempt * 10000000
+        try:
+            ko = render(background, texts[0], font_path, pair_seed)
+            en = render(background, texts[1], font_path, pair_seed + 1, ko[2]['mask_ratio'])
+            return (ko, en), pair_seed
+        except MaskRenderError:
+            continue
+    raise MaskRenderError(f'Cannot match language pair after {max_attempts} attempts: {texts}')
 
 
 def prepare(out, counts=(1000,200,200), seed=42, natural_manifest=None):
@@ -121,14 +138,14 @@ def prepare(out, counts=(1000,200,200), seed=42, natural_manifest=None):
                 raise ValueError('Duplicate source background')
             background_hashes.add(origin_hash)
             target = folder/f'{pair:05d}_target.png'; bg.save(target)
-            ratio = None
+            texts = [TEXT[split][lang][pair % len(TEXT[split][lang])] for lang in ('ko','en')]
+            font = FONTS[pair % len(FONTS)]
+            rendered, pair_seed = render_pair(bg, texts, font, bg_seed*10)
             for language_idx, lang in enumerate(('ko','en')):
                 sid = f'{split}_{pair:05d}_{lang}'
-                text = TEXT[split][lang][pair % len(TEXT[split][lang])]
-                font = FONTS[pair % len(FONTS)]
-                render_seed = bg_seed*10 + language_idx
-                src, mask, metadata = render(bg, text, font, render_seed, ratio)
-                ratio = metadata['mask_ratio']
+                text = texts[language_idx]
+                render_seed = pair_seed + language_idx
+                src, mask, metadata = rendered[language_idx]
                 src_path, mask_path = folder/f'{sid}_source.png', folder/f'{sid}_mask.png'
                 src.save(src_path); mask.save(mask_path)
                 records.append(dict(id=sid, split=split, language=lang, text=text,
@@ -139,7 +156,7 @@ def prepare(out, counts=(1000,200,200), seed=42, natural_manifest=None):
                     source_sha256=sha(src_path), mask_sha256=sha(mask_path), target_sha256=sha(target), **metadata))
     (out/'manifest.jsonl').write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in records))
     (out/'generation.json').write_text(json.dumps(dict(seed=seed, counts=counts,
-        natural_fraction=.8 if natural else 0, scope='pilot', generator='v1'), indent=2))
+        natural_fraction=.8 if natural else 0, scope='pilot', generator='v1.1-paired-retry'), indent=2))
     return validate(out)
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image
-from text_removal.data import FONTS,TEXT,font_check,procedural,render,sha,validate
+from text_removal.data import FONTS,TEXT,font_check,procedural,render_pair,sha,validate
 
 ROOT=Path('data/full')
 
@@ -51,16 +51,7 @@ def build_pair(task):
         if text in forbidden: text=TEXT[split][lang][idx%len(TEXT[split][lang])]
         texts.append(text)
     font=FONTS[idx%2]
-    for attempt in range(30):
-        pair_seed=seed*10+attempt*10000000
-        try:
-            ko=render(bg,texts[0],font,pair_seed)
-            en=render(bg,texts[1],font,pair_seed+1,ko[2]['mask_ratio'])
-            rendered=[ko,en]
-            break
-        except RuntimeError:
-            continue
-    else: raise RuntimeError(f'Cannot match language pair: {texts}')
+    rendered,pair_seed=render_pair(bg,texts,font,seed*10)
     for li,lang in enumerate(('ko','en')):
         text=texts[li]; src,mask,meta=rendered[li]
         sid=f'{split}_{prefix}_{lang}'; render_seed=pair_seed+li
