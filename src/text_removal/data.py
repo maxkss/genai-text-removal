@@ -1,4 +1,5 @@
 """Deterministic paired synthesis; split original backgrounds before rendering."""
+
 import argparse
 import hashlib
 import json
@@ -9,13 +10,38 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from fontTools.ttLib import TTFont
 
-FONTS = [Path('/usr/share/fonts/opentype/noto') / f for f in
-         ('NotoSansCJK-Regular.ttc', 'NotoSerifCJK-Regular.ttc')]
+FONTS = [
+    Path('/usr/share/fonts/opentype/noto') / f
+    for f in ('NotoSansCJK-Regular.ttc', 'NotoSerifCJK-Regular.ttc')
+]
 TEXT = {
- 'train': {'ko': ['푸른 하늘', '오늘의 커피', '행복한 하루', '새로운 시작', '조용한 거리', '따뜻한 마음'],
-           'en': ['Blue sky', 'Fresh coffee', 'Happy day', 'New start', 'Quiet street', 'Warm heart']},
- 'val': {'ko': ['작은 정원', '좋은 아침', '편안한 시간'], 'en': ['Small garden', 'Good morning', 'Relax time']},
- 'test': {'ko': ['빛나는 별', '아름다운 풍경', '즐거운 여행'], 'en': ['Bright stars', 'Lovely view', 'Nice journey']}}
+    'train': {
+        'ko': [
+            '푸른 하늘',
+            '오늘의 커피',
+            '행복한 하루',
+            '새로운 시작',
+            '조용한 거리',
+            '따뜻한 마음',
+        ],
+        'en': [
+            'Blue sky',
+            'Fresh coffee',
+            'Happy day',
+            'New start',
+            'Quiet street',
+            'Warm heart',
+        ],
+    },
+    'val': {
+        'ko': ['작은 정원', '좋은 아침', '편안한 시간'],
+        'en': ['Small garden', 'Good morning', 'Relax time'],
+    },
+    'test': {
+        'ko': ['빛나는 별', '아름다운 풍경', '즐거운 여행'],
+        'en': ['Bright stars', 'Lovely view', 'Nice journey'],
+    },
+}
 
 
 def sha(path):
@@ -25,18 +51,24 @@ def sha(path):
 def procedural(seed, size=256):
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[:size, :size].astype(np.float32) / size
-    c = rng.uniform(.08, .92, (3, 3))
+    c = rng.uniform(0.08, 0.92, (3, 3))
     kind = ['gradient', 'waves', 'tiles'][seed % 3]
-    w = xx if kind == 'gradient' else ((np.sin(xx * rng.uniform(8, 30) + yy * 8)+1)/2)
+    w = (
+        xx
+        if kind == 'gradient'
+        else ((np.sin(xx * rng.uniform(8, 30) + yy * 8) + 1) / 2)
+    )
     if kind == 'tiles':
         w = ((xx * 12).astype(int) + (yy * 12).astype(int)) % 2
-    arr = (1-w[..., None]) * c[0] + w[..., None] * c[1]
-    arr += rng.normal(0, .008, arr.shape)
-    return Image.fromarray(np.uint8(np.clip(arr, 0, 1)*255)), kind
+    arr = (1 - w[..., None]) * c[0] + w[..., None] * c[1]
+    arr += rng.normal(0, 0.008, arr.shape)
+    return Image.fromarray(np.uint8(np.clip(arr, 0, 1) * 255)), kind
 
 
 def font_check(fonts):
-    chars = set(''.join(s for split in TEXT.values() for seq in split.values() for s in seq)) - {' '}
+    chars = set(
+        ''.join(s for split in TEXT.values() for seq in split.values() for s in seq)
+    ) - {' '}
     for p in fonts:
         cmap = TTFont(str(p), fontNumber=1).getBestCmap()  # Korean face of Noto CJK TTC
         missing = [c for c in chars if ord(c) not in cmap]
@@ -55,33 +87,58 @@ def render(background, text, font_path, seed, target_ratio=None):
         font = ImageFont.truetype(str(font_path), size, index=1)
         stroke = int(rng.integers(0, 3))
         box = font.getbbox(text, stroke_width=stroke)
-        tile = Image.new('RGBA', (box[2]-box[0]+28, box[3]-box[1]+28))
+        tile = Image.new('RGBA', (box[2] - box[0] + 28, box[3] - box[1] + 28))
         shadow = Image.new('RGBA', tile.size)
         sd = ImageDraw.Draw(shadow)
         offset = int(rng.integers(1, 4))
-        sd.text((14-box[0]+offset, 14-box[1]+offset), text, font=font, fill=(0,0,0,140), stroke_width=stroke)
+        sd.text(
+            (14 - box[0] + offset, 14 - box[1] + offset),
+            text,
+            font=font,
+            fill=(0, 0, 0, 140),
+            stroke_width=stroke,
+        )
         tile = Image.alpha_composite(tile, shadow.filter(ImageFilter.GaussianBlur(1)))
         color = tuple(int(x) for x in rng.integers(20, 240, 3)) + (255,)
-        ImageDraw.Draw(tile).text((14-box[0],14-box[1]), text, font=font, fill=color,
-                                 stroke_width=stroke, stroke_fill=(240,240,240,255))
-        tile = tile.rotate(float(rng.uniform(-10,10)), Image.Resampling.BICUBIC, expand=True)
+        ImageDraw.Draw(tile).text(
+            (14 - box[0], 14 - box[1]),
+            text,
+            font=font,
+            fill=color,
+            stroke_width=stroke,
+            stroke_fill=(240, 240, 240, 255),
+        )
+        tile = tile.rotate(
+            float(rng.uniform(-10, 10)), Image.Resampling.BICUBIC, expand=True
+        )
         if max(tile.size) > 244:
             continue
         layer = Image.new('RGBA', background.size)
-        x = int(rng.integers(5, 251-tile.width))
-        y = int(rng.integers(5, 251-tile.height))
-        layer.alpha_composite(tile, (x,y))
-        alpha = np.asarray(layer)[...,3]
-        radius = int(rng.integers(1,4))
-        mask = cv2.dilate((alpha > 0).astype('uint8'), np.ones((2*radius+1,)*2, 'uint8'))
+        x = int(rng.integers(5, 251 - tile.width))
+        y = int(rng.integers(5, 251 - tile.height))
+        layer.alpha_composite(tile, (x, y))
+        alpha = np.asarray(layer)[..., 3]
+        radius = int(rng.integers(1, 4))
+        mask = cv2.dilate(
+            (alpha > 0).astype('uint8'), np.ones((2 * radius + 1,) * 2, 'uint8')
+        )
         ratio = float(mask.mean())
-        if not .02 <= ratio <= .25:
+        if not 0.02 <= ratio <= 0.25:
             continue
-        if target_ratio is not None and abs(ratio-target_ratio) > .025:
+        if target_ratio is not None and abs(ratio - target_ratio) > 0.025:
             continue
         src = Image.alpha_composite(background.convert('RGBA'), layer).convert('RGB')
-        return src, Image.fromarray(mask*255), dict(mask_ratio=ratio, font_size=size,
-                    stroke=stroke, dilation=radius, effect_pixels=int((alpha>0).sum()))
+        return (
+            src,
+            Image.fromarray(mask * 255),
+            dict(
+                mask_ratio=ratio,
+                font_size=size,
+                stroke=stroke,
+                dilation=radius,
+                effect_pixels=int((alpha > 0).sum()),
+            ),
+        )
     raise MaskRenderError(f'Cannot render valid matched mask: {text}')
 
 
@@ -91,23 +148,27 @@ def render_pair(background, texts, font_path, seed, max_attempts=30):
         pair_seed = seed + attempt * 10000000
         try:
             ko = render(background, texts[0], font_path, pair_seed)
-            en = render(background, texts[1], font_path, pair_seed + 1, ko[2]['mask_ratio'])
+            en = render(
+                background, texts[1], font_path, pair_seed + 1, ko[2]['mask_ratio']
+            )
             return (ko, en), pair_seed
         except MaskRenderError:
             continue
-    raise MaskRenderError(f'Cannot match language pair after {max_attempts} attempts: {texts}')
+    raise MaskRenderError(
+        f'Cannot match language pair after {max_attempts} attempts: {texts}'
+    )
 
 
-def prepare(out, counts=(1000,200,200), seed=42, natural_manifest=None):
+def prepare(out, counts=(1000, 200, 200), seed=42, natural_manifest=None):
     out = Path(out)
-    if (out/'manifest.jsonl').exists():
+    if (out / 'manifest.jsonl').exists():
         raise FileExistsError(f'Dataset already exists: {out}')
     if any(n % 2 or n < 2 for n in counts):
         raise ValueError('Counts must be positive even numbers')
     font_check(FONTS)
     font_hashes = {str(p): sha(p) for p in FONTS}
     natural = json.loads(Path(natural_manifest).read_text()) if natural_manifest else []
-    required = sum(int(n//2*.8) for n in counts)
+    required = sum(int(n // 2 * 0.8) for n in counts)
     if natural_manifest and len(natural) < required:
         raise ValueError(f'Need {required} distinct natural backgrounds')
     rng = np.random.default_rng(seed)
@@ -115,18 +176,22 @@ def prepare(out, counts=(1000,200,200), seed=42, natural_manifest=None):
     cursor = 0
     records, background_hashes = [], set()
     for split_idx, (split, count) in enumerate(zip(TEXT, counts)):
-        folder = out/split
+        print(f'Data generation: {split} · {count:,} images', flush=True)
+        folder = out / split
         folder.mkdir(parents=True, exist_ok=True)
-        for pair in range(count//2):
-            bg_seed = seed + split_idx*100000 + pair
-            if natural and pair < int(count//2*.8):
-                entry = natural[cursor]; cursor += 1
+        for pair in range(count // 2):
+            bg_seed = seed + split_idx * 100000 + pair
+            if natural and pair < int(count // 2 * 0.8):
+                entry = natural[cursor]
+                cursor += 1
                 p = Path(entry['path'])
                 with Image.open(p) as im:
                     im = im.convert('RGB')
                     side = min(im.size)
-                    left, top = (im.width-side)//2, (im.height-side)//2
-                    bg = im.crop((left,top,left+side,top+side)).resize((256,256), Image.Resampling.LANCZOS)
+                    left, top = (im.width - side) // 2, (im.height - side) // 2
+                    bg = im.crop((left, top, left + side, top + side)).resize(
+                        (256, 256), Image.Resampling.LANCZOS
+                    )
                 bg_id, origin_hash = f"coco_{entry['id']}", sha(p)
                 kind, source = 'natural', entry
             else:
@@ -137,76 +202,151 @@ def prepare(out, counts=(1000,200,200), seed=42, natural_manifest=None):
             if origin_hash in background_hashes:
                 raise ValueError('Duplicate source background')
             background_hashes.add(origin_hash)
-            target = folder/f'{pair:05d}_target.png'; bg.save(target)
-            texts = [TEXT[split][lang][pair % len(TEXT[split][lang])] for lang in ('ko','en')]
+            target = folder / f'{pair:05d}_target.png'
+            bg.save(target)
+            texts = [
+                TEXT[split][lang][pair % len(TEXT[split][lang])]
+                for lang in ('ko', 'en')
+            ]
             font = FONTS[pair % len(FONTS)]
-            rendered, pair_seed = render_pair(bg, texts, font, bg_seed*10)
-            for language_idx, lang in enumerate(('ko','en')):
+            rendered, pair_seed = render_pair(bg, texts, font, bg_seed * 10)
+            for language_idx, lang in enumerate(('ko', 'en')):
                 sid = f'{split}_{pair:05d}_{lang}'
                 text = texts[language_idx]
                 render_seed = pair_seed + language_idx
                 src, mask, metadata = rendered[language_idx]
-                src_path, mask_path = folder/f'{sid}_source.png', folder/f'{sid}_mask.png'
-                src.save(src_path); mask.save(mask_path)
-                records.append(dict(id=sid, split=split, language=lang, text=text,
-                    background_id=bg_id, background_sha256=origin_hash, background_kind=kind,
-                    source_metadata=source, render_seed=render_seed, font=str(font), font_index=1,
-                    font_sha256=font_hashes[str(font)], source=str(src_path.relative_to(out)),
-                    mask=str(mask_path.relative_to(out)), target=str(target.relative_to(out)),
-                    source_sha256=sha(src_path), mask_sha256=sha(mask_path), target_sha256=sha(target), **metadata))
-    (out/'manifest.jsonl').write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in records))
-    (out/'generation.json').write_text(json.dumps(dict(seed=seed, counts=counts,
-        natural_fraction=.8 if natural else 0, scope='pilot', generator='v1.1-paired-retry'), indent=2))
+                src_path, mask_path = (
+                    folder / f'{sid}_source.png',
+                    folder / f'{sid}_mask.png',
+                )
+                src.save(src_path)
+                mask.save(mask_path)
+                records.append(
+                    dict(
+                        id=sid,
+                        split=split,
+                        language=lang,
+                        text=text,
+                        background_id=bg_id,
+                        background_sha256=origin_hash,
+                        background_kind=kind,
+                        source_metadata=source,
+                        render_seed=render_seed,
+                        font=str(font),
+                        font_index=1,
+                        font_sha256=font_hashes[str(font)],
+                        source=str(src_path.relative_to(out)),
+                        mask=str(mask_path.relative_to(out)),
+                        target=str(target.relative_to(out)),
+                        source_sha256=sha(src_path),
+                        mask_sha256=sha(mask_path),
+                        target_sha256=sha(target),
+                        **metadata,
+                    )
+                )
+            if (pair + 1) % max(1, count // 8) == 0 or pair + 1 == count // 2:
+                print(
+                    f'  {split}: {(pair + 1) * 2:,}/{count:,} images ({(pair + 1) * 2 / count:.0%})',
+                    flush=True,
+                )
+    (out / 'manifest.jsonl').write_text(
+        ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in records)
+    )
+    (out / 'generation.json').write_text(
+        json.dumps(
+            dict(
+                seed=seed,
+                counts=counts,
+                natural_fraction=0.8 if natural else 0,
+                scope='pilot',
+                generator='v1.1-paired-retry',
+            ),
+            indent=2,
+        )
+    )
     return validate(out)
 
 
 def validate(root):
     root = Path(root)
-    records = [json.loads(x) for x in (root/'manifest.jsonl').read_text().splitlines()]
+    records = [
+        json.loads(x) for x in (root / 'manifest.jsonl').read_text().splitlines()
+    ]
     splits, texts, hashes, paired = {}, {}, {}, {}
     stats = {}
     for r in records:
         split = r['split']
-        for mapping, key in ((splits,r['background_id']), (hashes,r['background_sha256']), (texts,r['text'])):
+        for mapping, key in (
+            (splits, r['background_id']),
+            (hashes, r['background_sha256']),
+            (texts, r['text']),
+        ):
             if key in mapping and mapping[key] != split:
                 raise AssertionError('Cross-split leakage')
             mapping[key] = split
-        for field in ('source','target','mask'):
-            assert sha(root/r[field]) == r[field+'_sha256']
-        s, t = [np.asarray(Image.open(root/r[k]).convert('RGB')) for k in ('source','target')]
-        mask = np.asarray(Image.open(root/r['mask']))
-        assert s.shape == t.shape == (256,256,3)
-        assert set(np.unique(mask)) == {0,255}
+        for field in ('source', 'target', 'mask'):
+            assert sha(root / r[field]) == r[field + '_sha256']
+        s, t = [
+            np.asarray(Image.open(root / r[k]).convert('RGB'))
+            for k in ('source', 'target')
+        ]
+        mask = np.asarray(Image.open(root / r['mask']))
+        assert s.shape == t.shape == (256, 256, 3)
+        assert set(np.unique(mask)) == {0, 255}
         m = mask > 0
-        assert .02 <= m.mean() <= .25
+        assert 0.02 <= m.mean() <= 0.25
         assert np.array_equal(s[~m], t[~m]), 'Unmasked text/effect pixels'
         assert not np.array_equal(s[m], t[m])
-        paired.setdefault(r['background_id'],[]).append(r)
-        key = split+'/'+r['language']
+        paired.setdefault(r['background_id'], []).append(r)
+        key = split + '/' + r['language']
         stats.setdefault(key, []).append(float(m.mean()))
     for pair in paired.values():
-        assert len(pair)==2 and {r['language'] for r in pair}=={'ko','en'}
-        assert abs(pair[0]['mask_ratio']-pair[1]['mask_ratio']) <= .025
-    report = dict(samples=len(records), backgrounds=len(paired), integrity='passed',
-        manifest_sha256=sha(root/'manifest.jsonl'), groups={k:dict(n=len(v), mask_mean=float(np.mean(v))) for k,v in stats.items()})
-    (root/'validation.json').write_text(json.dumps(report, indent=2))
+        assert len(pair) == 2 and {r['language'] for r in pair} == {'ko', 'en'}
+        assert abs(pair[0]['mask_ratio'] - pair[1]['mask_ratio']) <= 0.025
+    report = dict(
+        samples=len(records),
+        backgrounds=len(paired),
+        integrity='passed',
+        manifest_sha256=sha(root / 'manifest.jsonl'),
+        groups={
+            k: dict(n=len(v), mask_mean=float(np.mean(v))) for k, v in stats.items()
+        },
+    )
+    (root / 'validation.json').write_text(json.dumps(report, indent=2))
     # Deterministic contact sheet, one pair per split.
-    rows=[]
+    rows = []
     for split in TEXT:
-        for r in [r for r in records if r['split']==split][:2]:
-            ims = [Image.open(root/r[k]).convert('RGB') for k in ('source','mask','target')]
-            row=Image.new('RGB',(768,256))
-            for i,im in enumerate(ims): row.paste(im,(i*256,0))
+        for r in [r for r in records if r['split'] == split][:2]:
+            ims = [
+                Image.open(root / r[k]).convert('RGB')
+                for k in ('source', 'mask', 'target')
+            ]
+            row = Image.new('RGB', (768, 256))
+            for i, im in enumerate(ims):
+                row.paste(im, (i * 256, 0))
             rows.append(row)
-    sheet=Image.new('RGB',(768,len(rows)*256))
-    for i,row in enumerate(rows): sheet.paste(row,(0,i*256))
-    sheet.save(root/'contact_sheet.jpg')
+    sheet = Image.new('RGB', (768, len(rows) * 256))
+    for i, row in enumerate(rows):
+        sheet.paste(row, (0, i * 256))
+    sheet.save(root / 'contact_sheet.jpg')
     return report
 
 
 if __name__ == '__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--out',required=True)
-    p.add_argument('--counts',nargs=3,type=int,default=[1000,200,200]); p.add_argument('--seed',type=int,default=42)
-    p.add_argument('--natural-manifest'); p.add_argument('--validate-only',action='store_true')
-    a=p.parse_args()
-    print(json.dumps(validate(a.out) if a.validate_only else prepare(a.out,a.counts,a.seed,a.natural_manifest),indent=2))
+    p = argparse.ArgumentParser()
+    p.add_argument('--out', required=True)
+    p.add_argument('--counts', nargs=3, type=int, default=[1000, 200, 200])
+    p.add_argument('--seed', type=int, default=42)
+    p.add_argument('--natural-manifest')
+    p.add_argument('--validate-only', action='store_true')
+    a = p.parse_args()
+    print(
+        json.dumps(
+            (
+                validate(a.out)
+                if a.validate_only
+                else prepare(a.out, a.counts, a.seed, a.natural_manifest)
+            ),
+            indent=2,
+        )
+    )

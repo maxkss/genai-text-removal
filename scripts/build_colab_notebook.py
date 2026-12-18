@@ -1,37 +1,67 @@
 """Build a self-contained Colab notebook from the reviewed project sources."""
-import json
-from pathlib import Path
 
+import json
+import black
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 cells = []
+
+
 def md(s):
-    cells.append(dict(cell_type='markdown', metadata={}, source=s.strip().splitlines(True)))
+    cells.append(
+        dict(cell_type='markdown', metadata={}, source=s.strip().splitlines(True))
+    )
+
+
 def code(s, **metadata):
-    cells.append(dict(cell_type='code', metadata=metadata, source=s.strip().splitlines(True), execution_count=None, outputs=[]))
+    if not s.lstrip().startswith('%%'):
+        s = black.format_str(
+            s.strip(), mode=black.Mode(line_length=88, string_normalization=False)
+        )
+    cells.append(
+        dict(
+            cell_type='code',
+            metadata=metadata,
+            source=s.strip().splitlines(True),
+            execution_count=None,
+            outputs=[],
+        )
+    )
 
-md('''# 한·영 문자 제거와 배경 복원: 두 학습 조건 비교
 
-**실행 방법:** Colab에서 이 노트북을 열고 `런타임 → 런타임 유형 변경 → GPU`를 선택한 뒤 위에서부터 실행합니다. 전체 코드는 노트북 안에 포함됩니다. 기본 모드는 GitHub Release에서 `a6000_pretrained_test.zip`을 자동 다운로드해 A6000 가중치를 바로 평가합니다. 로그인이나 수동 업로드가 필요 없습니다.
+md(
+    '''# 한·영 문자 제거와 배경 복원
+## Telea 기반 잔차 보정과 적대적 학습의 비교
 
-- 입력: 문자 이미지와 정확한 합성 마스크. 출력: 마스크 내부의 복원된 배경.
-- 기준선: OpenCV Telea. A: Telea + L1·기울기 손실로 학습한 잔차 보정. B: 같은 생성기에 조건부 PatchGAN 손실 추가.
-- **기본 `ACTION="pretrained"`**: 기존 6개 가중치와 정확한 테스트 1,000장을 불러와 학습 없이 평가합니다. 제공 ZIP에는 원본 가중치·테스트 데이터·A6000 학습 로그가 포함됩니다.
-- **`ACTION="train"`**: 직접 학습합니다. 아래 `TRAIN_MODE`를 선택합니다.
-- 학습 기본 `pilot`: 자연 배경 80%, 1,000/200/200장, 10 epoch, seed 42. **서버 본 실험과 다른 축소 실험**입니다.
-- `smoke`: 절차적 배경 64/16/16장, 2 epoch. 실행 경로 검사이며 성능 결론에 사용하지 않습니다.
-- `full`: 서버와 같은 데이터 생성 절차, 10,000/1,000/1,000장, 30 epoch, seed 42·43·44. 다운로드·저장 공간과 런타임 예산이 더 필요합니다. GPU·라이브러리 차이로 수치는 달라질 수 있습니다.
+문자가 합성된 이미지에서 문자 영역을 제거하고 배경을 복원한다. OpenCV Telea를 기준선으로 두고, L1·경계 기울기 손실로 학습한 잔차 보정 모델(A)과 적대적 손실을 추가한 모델(B)을 비교한다. 입력은 RGB 이미지와 합성 문자 마스크이며, 출력은 복원된 RGB 이미지이다.
 
-이 파일은 Colab 실행 출력을 미리 채우지 않았습니다. 아래에서 생성되는 결과만 현재 실행 결과입니다. 런타임 초기화 시 `/content` 파일이 사라지므로 마지막 셀에서 결과를 다운로드하세요.''')
+실험은 **데이터 구성 → 모델 학습 → 검증 기반 모델 선택 → 테스트 평가 → 결과 분석** 순서로 진행한다. 동일한 배경의 한국어·영어 이미지 쌍으로 언어별 성능을 비교하며, 마스크 내부 오차와 지각 품질을 함께 측정한다.
+
+| 실행 설정 | 데이터(train / val / test) | Epoch | Seed | 용도 |
+|---|---:|---:|---|---|
+| `pretrained` (기본) | 10,000 / 1,000 / 1,000 | 30 | 42, 43, 44 | A6000 가중치 6개와 테스트 데이터로 평가 |
+| `train` · `pilot` | 1,000 / 200 / 200 | 10 | 42 | 축소 학습 실험 |
+| `train` · `full` | 10,000 / 1,000 / 1,000 | 30 | 42, 43, 44 | 전체 학습 실험 |
+| `train` · `smoke` | 64 / 16 / 16 | 2 | 42 | 실행 과정 확인 |
+
+기본 모드는 공개 GitHub Release에서 가중치와 테스트 데이터를 내려받는다. 직접 학습은 `ACTION='train'`과 `TRAIN_MODE`로 선택한다.'''
+)
 code('''from pathlib import Path
-import os, sys, json, subprocess, hashlib, zipfile
+import os
+import sys
+import json
+import subprocess
+import hashlib
+import zipfile
+import time
 
-NOTEBOOK_VERSION = '2026-12-18.3'
+NOTEBOOK_VERSION = '2026-12-18.4'
 print('Notebook version:', NOTEBOOK_VERSION)
 WORK = Path('/content/genai_text_removal').resolve()
 WORK.mkdir(parents=True, exist_ok=True)
 os.chdir(WORK)
-# Colab이 제공한 장치만 사용합니다. 서버의 물리 GPU UUID 검사를 호출하지 않습니다.
+# 실행 경로와 장치 설정
 os.environ.setdefault('CUDA_VISIBLE_DEVICES', '0')
 os.environ['PYTHONPATH'] = str(WORK / 'src')
 os.environ['TORCH_HOME'] = str(WORK / '.cache/torch')
@@ -40,10 +70,14 @@ for folder in ['src/text_removal', 'scripts', 'configs', 'results', 'runs']:
     Path(folder).mkdir(parents=True, exist_ok=True)
 
 def command(*args):
+    started = time.perf_counter()
+    print('실행:', ' '.join(str(a) for a in args), flush=True)
     subprocess.run([str(a) for a in args], check=True, cwd=WORK)
+    print(f'완료 · {time.perf_counter() - started:.1f}초', flush=True)
 ''')
-md('''## 1. 전체 소스 준비
-아래 셀은 기존 프로젝트 구현을 파일로 저장합니다. 수정 없이 순서대로 실행하세요.
+md(
+    '''## 1. 모델과 처리 과정
+데이터 합성, 모델, 학습과 평가 구현을 다음 함수로 구성한다.
 
 | 주요 함수 | 입력 | 출력·역할 |
 |---|---|---|
@@ -54,12 +88,25 @@ md('''## 1. 전체 소스 준비
 | `run` | 학습 설정 | epoch 로그, 검증 best/last 체크포인트 |
 | `evaluate` | 체크포인트, 평가 분할 | 샘플별 CSV, 집계 JSON, 비교 이미지 |
 
-생성기는 `clip(Telea + 0.25·tanh(잔차), 0, 1)`을 출력합니다. 마스크 밖은 입력을 그대로 복사합니다. 두 조건 모두 `L_mask + 0.1 L_gradient`를 사용하고, B만 warm-up 후 `0.001 L_adv`를 더합니다. 판별기는 마스크 점유율로 가중한 BCE를 사용합니다. 잔차 출력층은 0으로 초기화하므로 학습 시작점은 Telea와 같습니다.''')
-files = ['pyproject.toml'] + [str(p.relative_to(ROOT)) for p in sorted((ROOT/'src/text_removal').glob('*.py'))] + [f'scripts/{n}.py' for n in ['fetch_coco','prepare_full','cache_telea','pack_dataset']]
+생성기는 `clip(Telea + 0.25·tanh(잔차), 0, 1)`을 출력합니다. 마스크 밖은 입력을 그대로 복사합니다. 두 조건 모두 `L_mask + 0.1 L_gradient`를 사용하고, B만 warm-up 후 `0.001 L_adv`를 더합니다. 판별기는 마스크 점유율로 가중한 BCE를 사용합니다. 잔차 출력층은 0으로 초기화하므로 학습 시작점은 Telea와 같습니다.'''
+)
+files = (
+    ['pyproject.toml']
+    + [
+        str(p.relative_to(ROOT))
+        for p in sorted((ROOT / 'src/text_removal').glob('*.py'))
+    ]
+    + [
+        f'scripts/{n}.py'
+        for n in ['fetch_coco', 'prepare_full', 'cache_telea', 'pack_dataset']
+    ]
+)
 for name in files:
-    code(f'%%writefile {name}\n' + (ROOT/name).read_text(), cellView='form')
-md('''## 2. 의존성과 GPU 확인
-Noto CJK 폰트를 설치하고 프로젝트 의존성을 설치합니다. PyTorch/torchvision은 호환되는 조합으로 패키지 관리자가 해결합니다. 설치 중 런타임 재시작 안내가 나오면 재시작 후 위에서부터 다시 실행하세요. COCO는 공식 val2017의 일부를 사용하며 이미지별 출처·라이선스는 `data/coco/sources.json`에 보존합니다.''')
+    code(f'%%writefile {name}\n' + (ROOT / name).read_text(), cellView='form')
+md(
+    '''## 2. 실행 환경
+PyTorch로 학습·추론을 수행하고, OpenCV로 Telea 복원, Noto CJK 폰트로 한·영 문자 합성을 수행한다. 아래 출력은 이번 실행에 사용한 장치와 주요 라이브러리 버전이다.'''
+)
 code('''command('apt-get', 'update', '-qq')
 command('apt-get', 'install', '-y', '-qq', 'fonts-noto-cjk')
 command(sys.executable, '-m', 'pip', 'install', '-q', '-e', '.', 'torchvision', 'pandas')
@@ -72,7 +119,7 @@ importlib.invalidate_caches()
 import torch
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
 print('Device:', torch.cuda.get_device_name(0) if DEVICE == 'cuda' else 'CPU', 'torch:', torch.__version__)
-if DEVICE == 'cpu': print('CPU 평가도 가능하지만 GPU 런타임을 권장합니다.')
+
 sys.path.insert(0, str(WORK / 'src'))
 from text_removal.data import prepare, validate, sha
 from text_removal.train import run
@@ -81,17 +128,30 @@ from IPython.display import display, Image as DisplayImage
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-''')
-md('''## 3. 실험 설정
-아래 셀 전체를 실행해야 모드와 경로가 함께 설정됩니다. `ACTION` 한 줄만 따로 실행하지 마세요. 셀이 출력하는 실행 모드와 절대 데이터 경로를 확인하세요.
-기본값은 `ACTION="pretrained"`입니다. `ACTION="train"`으로 바꾸면 직접 학습하며 `TRAIN_MODE`가 적용됩니다. 가중치 모드에서 표시하는 학습곡선은 A6000의 기존 학습 로그이고, 평가 표·복원 이미지는 현재 런타임에서 새로 계산합니다. 모델 선택에는 validation만 사용하고 test는 학습 완료 후 평가합니다. 테스트 결과를 본 뒤 설정을 바꾸어 같은 테스트를 다시 선택 기준으로 사용하지 마세요.
+from IPython.display import Markdown
+import cv2
+from PIL import Image
 
-동일 seed의 A/B는 초기 생성기·데이터 순서·batch·epoch가 같습니다. full은 원래 설정인 batch 64를 사용합니다. 메모리가 부족해 batch를 바꾸면 별도 실험으로 이름을 바꾸고 두 조건에 동일하게 적용하세요.''')
+plt.rcParams.update({'figure.dpi': 110, 'axes.spines.top': False, 'axes.spines.right': False})
+display(pd.DataFrame([{
+    'Python': sys.version.split()[0],
+    'PyTorch': torch.__version__,
+    'NumPy': np.__version__,
+    'OpenCV': cv2.__version__,
+    'Device': torch.cuda.get_device_name(0) if DEVICE == 'cuda' else 'CPU',
+}]))
+''')
+md(
+    '''## 3. 실험 설계
+두 조건은 같은 seed에서 생성기 초기값, 데이터 순서, batch 크기와 학습 횟수를 공유한다. 모델은 validation masked MAE가 가장 낮은 epoch에서 선택하고, 선택된 가중치로 test를 평가한다.
+
+`pretrained`의 학습 곡선은 A6000 학습 기록이며, 테스트 지표와 복원 이미지는 현재 실행에서 계산한다. `train`은 데이터 준비부터 학습·평가까지 수행한다.'''
+)
 code('''ACTION = 'pretrained'  # 'pretrained': 기존 A6000 가중치 / 'train': 직접 학습
 TRAIN_MODE = 'pilot'  # 직접 학습 시 'smoke', 'pilot', 'full'
 BUNDLE_URL = 'https://github.com/maxkss/genai-text-removal/releases/download/a6000-v1/a6000_pretrained_test.zip'
 BUNDLE_PATH = '/content/a6000_pretrained_test.zip'  # 다운로드 캐시; 기존 로컬 파일 경로도 가능
-EXPERIMENT = 'v1'  # 설정 변경 시 새 이름 사용
+EXPERIMENT = 'v1'  # 실험 이름
 assert ACTION in ('pretrained', 'train')
 assert TRAIN_MODE in ('smoke', 'pilot', 'full')
 assert EXPERIMENT and all(c.isalnum() or c in '-_' for c in EXPERIMENT)
@@ -115,7 +175,8 @@ record_path = OUT / 'experiment.json'
 if record_path.exists():
     assert json.loads(record_path.read_text()) == record, '설정 변경 시 새 EXPERIMENT 사용'
 record_path.write_text(json.dumps(record, indent=2))
-print(record)
+print(f"실험 {EXPERIMENT} · {MODE} · batch {settings['batch']} · {settings['epochs']} epochs")
+print(f"데이터 train/val/test: {settings['counts']} · seeds: {settings['seeds']}")
 print('선택한 실행:', 'A6000 가중치 평가 (학습 생략)' if ACTION == 'pretrained' else f'직접 학습: {MODE}')
 print('데이터 경로:', DATA)
 print('결과 경로:', OUT)
@@ -176,11 +237,11 @@ def completed_test_results():
         raise RuntimeError('평가 이후 코드·가중치·결과 파일이 변경되었습니다. 7번 셀을 다시 실행하세요.')
     return read_test_results()
 ''')
-md('''### A6000 가중치 패키지 불러오기 (기본 모드)
-`BUNDLE_URL`의 공개 GitHub Release에서 패키지를 자동 다운로드합니다. 기존 `BUNDLE_PATH` 파일의 SHA256이 맞으면 다시 다운로드하지 않습니다. 다운로드 중단이나 해시 불일치 시 불완전한 파일을 사용하지 않습니다. 기존 6개 체크포인트를 수정하지 않고 사용합니다.
-
-가중치와 연결된 **원래 manifest의 해시**를 유지하며 테스트 이미지 1,000장만 포함합니다. 학습 데이터가 없는 평가 전용 패키지이므로 이 폴더에서 재학습하지 않습니다. ZIP 해시, 각 파일 해시, 체크포인트 출처와 테스트 파일 목록을 검증한 뒤 사용합니다. 새로 합성한 데이터로 기존 테스트 결과를 대체하지 않습니다.''')
-bundle_hash = (ROOT/'artifacts/a6000_pretrained_test.sha256').read_text().split()[0]
+md(
+    '''### A6000 학습 결과 불러오기
+패키지는 6개 체크포인트, 학습 로그, 테스트 이미지 1,000장과 원본 데이터 명세를 포함한다. 다운로드·파일 확인을 마친 뒤 모델 수와 데이터 규모를 출력한다.'''
+)
+bundle_hash = (ROOT / 'artifacts/a6000_pretrained_test.sha256').read_text().split()[0]
 code("""require_ready('3. 실험 설정')
 if ACTION == 'pretrained':
     from text_removal.pretrained import download_bundle, load_bundle
@@ -190,9 +251,12 @@ if ACTION == 'pretrained':
 else:
     print('직접 학습 모드: 기존 가중치 패키지 불필요')
 """.replace('EXPECTED_BUNDLE_SHA256', repr(bundle_hash)))
-md('''## 4. 직접 학습 모드의 데이터 생성·검증과 Telea 캐시
-`pretrained`에서는 이 준비 과정을 건너뜁니다. 테스트 평가 시 Telea 기준선은 현재 런타임에서 계산합니다.
-한 배경에 한·영 이미지 한 쌍을 만듭니다. 마스크 면적을 맞출 수 없는 배치는 양쪽 문자 배치를 함께 다시 추출하며, 면적 차이 제한(2.5%p)은 유지합니다. 이미 생성에 성공한 데이터는 재검증 후 재사용하고, manifest 생성 전에 실패했다면 같은 셀을 다시 실행해 생성을 완료할 수 있습니다. 원본 배경과 문장을 분할하고, 이진 마스크·마스크 밖 원본 일치·파일 해시를 검사합니다. 기본 pilot은 서버의 파일럿 생성 절차입니다. full은 기존 파일럿 분할을 보존하면서 근접 중복을 검사해 확장합니다. 자연 이미지에 원래 있던 문자는 제거 대상이 아닙니다.''')
+md(
+    '''## 4. 데이터 구성과 입력 예시
+한 배경에 한국어와 영어 문장을 각각 합성한다. 두 언어의 마스크 면적 차이는 2.5%p 이내로 맞추고, 배경과 문장을 train·validation·test로 분리한다. pilot과 full은 자연 배경 80%를 사용하며, smoke는 절차적 배경을 사용한다. 자연 배경은 COCO val2017에서 가져오고 출처는 `data/coco/sources.json`에 기록한다.
+
+아래 표와 그림은 분할·언어별 표본 수, 마스크 면적 분포, 문자 이미지·마스크·정답 배경의 관계를 보여준다. 기본 모드의 픽셀 통계와 예시는 패키지에 포함된 test를 대상으로 한다.'''
+)
 code('''require_ready('3. 실험 설정')
 if ACTION == 'train':
     if MODE != 'smoke':
@@ -212,18 +276,57 @@ if ACTION == 'train':
     display(pd.DataFrame(records).groupby(['split','language']).size().rename('samples').to_frame())
 else:
     require_ready('A6000 가중치 패키지 불러오기', DATA/'manifest.jsonl')
-    print('기존 테스트 데이터를 사용합니다. 데이터 생성·Telea 캐시·학습용 패킹을 건너뜁니다.')
+    print('평가 데이터: A6000 실험의 test 분할 1,000장')
     records = [json.loads(line) for line in (DATA / 'manifest.jsonl').read_text().splitlines()]
     display(pd.DataFrame([r for r in records if r['split']=='test']).groupby('language').size().rename('test samples').to_frame())
 ''')
-md('''## 5. 가중치 선택 또는 두 조건 실제 학습
-`pretrained`에서는 학습을 건너뛰고 원본 가중치를 선택합니다. 아래 학습 설명은 `train`에만 해당합니다.
-매 epoch 학습 L1, 진단 표본 train MAE, 전체 validation MAE를 기록합니다. 검증 MAE가 가장 낮은 체크포인트를 선택합니다. 중단 후 같은 설정으로 이 셀을 다시 실행하면 마지막 저장 epoch에서 재개합니다. `train_loss`는 기울기·적대적 항을 합친 총손실이 아니라 기록된 L1 항입니다.''')
+code('''require_ready('데이터 구성', DATA / 'manifest.jsonl')
+records = [json.loads(line) for line in (DATA / 'manifest.jsonl').read_text().splitlines()]
+metadata = pd.DataFrame(records)
+observed = metadata[metadata['split'] == 'test'] if ACTION == 'pretrained' else metadata
+
+# 분할 규모와 관측 대상의 마스크 면적 분포
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+counts = metadata.groupby(['split', 'language']).size().unstack(fill_value=0)
+counts.reindex(['train', 'val', 'test']).plot.bar(ax=axes[0], rot=0)
+axes[0].set(title='Dataset manifest', ylabel='Images', xlabel='Split')
+for language, group in observed.groupby('language'):
+    axes[1].hist(group.mask_ratio * 100, bins=15, alpha=.6, label=language)
+axes[1].set(title='Mask area distribution', xlabel='Image area (%)', ylabel='Images')
+axes[1].legend()
+fig.tight_layout()
+fig.savefig(OUT / 'data_distribution.png')
+plt.show()
+display(observed.groupby(['split', 'language', 'background_kind']).agg(
+    images=('id', 'size'), mean_mask_ratio=('mask_ratio', 'mean')
+))
+
+# 첫 테스트 배경의 한·영 합성 쌍
+preview = metadata[metadata['split'] == 'test'].head(2)
+fig, axes = plt.subplots(2, 3, figsize=(10, 7))
+for row_index, (_, row) in enumerate(preview.iterrows()):
+    for col_index, field in enumerate(['source', 'mask', 'target']):
+        with Image.open(DATA / row[field]) as im:
+            axes[row_index, col_index].imshow(np.asarray(im), cmap='gray' if field == 'mask' else None)
+        axes[row_index, col_index].set_title(f'{row["language"]} · {field}')
+        axes[row_index, col_index].axis('off')
+fig.tight_layout()
+fig.savefig(OUT / 'data_examples.png')
+plt.show()
+print(f'데이터 구성 완료 · manifest {len(metadata):,}장 · 관측 대상 {len(observed):,}장')
+''')
+md(
+    '''## 5. 두 조건의 학습과 가중치 선택
+A는 마스크 내부 L1 손실과 경계 기울기 손실을 사용한다. B는 같은 목적함수에 조건부 PatchGAN의 적대적 손실을 더한다. 생성기 출력층의 초기값은 0이므로 두 모델은 Telea 결과에서 출발한다.
+
+매 epoch의 L1, 진단 표본 train MAE, 전체 validation MAE, 적대적 손실, 판별기 손실과 처리 속도를 기록한다. `pretrained`는 A6000 학습 가중치를 선택하고, `train`은 설정한 epoch까지 학습한다.'''
+)
 code('''require_ready('데이터 준비 또는 가중치 패키지 불러오기', DATA/'manifest.jsonl')
 if ACTION == 'train':
     checkpoints = []
     for seed in settings['seeds']:
         for condition in ['l1', 'gan']:
+            print(f'모델 학습 · 조건={condition} · seed={seed} · epochs={settings["epochs"]}', flush=True)
             name = f'refiner_{condition}_seed{seed}'
             folder = run_folder(condition, seed)
             cfg = dict(data=str(DATA), out=str(folder), device=DEVICE, seed=seed,
@@ -255,23 +358,48 @@ if ACTION == 'train':
 else:
     checkpoints = [str(run_folder(c, seed) / 'best.pt') for seed in settings['seeds'] for c in ['l1','gan']]
     assert all(Path(p).is_file() for p in checkpoints)
-    print('학습 생략: 원본 A6000 체크포인트', len(checkpoints), '개 사용')
+    print('선택한 A6000 모델:', len(checkpoints), '개')
 ''')
-md('''## 6. 학습 곡선과 검증 기준 모델 선택
-train 곡선은 고정 최대 256장의 진단 표본입니다. 모든 학습 이미지가 최적화에 사용됩니다. 선택한 체크포인트 해시를 test 평가 전에 고정합니다.''')
+md(
+    '''## 6. 학습 곡선과 선택된 모델
+train MAE는 고정된 최대 256장의 진단 표본에서, validation MAE는 검증 분할 전체에서 측정한다. 학습·검증 오차, L1 손실과 GAN 손실의 변화를 함께 표시하고, 모델별 최적 epoch와 검증 성능을 요약한다.'''
+)
 code('''require_ready('가중치 선택 또는 두 조건 학습', DATA/'manifest.jsonl',
               *[run_folder(c,s)/'metrics.jsonl' for s in settings['seeds'] for c in ['l1','gan']])
 checkpoints = [str(run_folder(c,s)/'best.pt') for s in settings['seeds'] for c in ['l1','gan']]
 require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
-fig, axes = plt.subplots(1,2, figsize=(12,4))
-for ax, condition in zip(axes, ['l1','gan']):
+# 학습·검증 오차와 목적함수의 변화
+fig, axes = plt.subplots(2, 2, figsize=(13, 9))
+selected_rows = []
+for column, condition in enumerate(['l1', 'gan']):
     for seed in settings['seeds']:
         logs = pd.read_json(run_folder(condition, seed) / 'metrics.jsonl', lines=True)
-        ax.plot(logs.epoch, logs.val_mae, label=f'val seed {seed}')
-        ax.plot(logs.epoch, logs.train_mae, '--', alpha=.6, label=f'train probe {seed}')
-    ax.set(title=condition, xlabel='Epoch', ylabel='Masked MAE'); ax.legend(); ax.grid(alpha=.3)
-fig.tight_layout(); fig.savefig(OUT / 'learning_curves.png'); plt.show()
+        best = logs.loc[logs.val_mae.idxmin()]
+        axes[0, column].plot(logs.epoch, logs.val_mae, label=f'val · {seed}')
+        axes[0, column].plot(logs.epoch, logs.train_mae, '--', alpha=.6, label=f'train · {seed}')
+        axes[0, column].scatter(best.epoch, best.val_mae, marker='*', s=100)
+        axes[1, 0].plot(logs.epoch, logs.train_loss, label=f'{condition} · {seed}')
+        if condition == 'gan':
+            axes[1, 1].plot(logs.epoch, logs.adv, label=f'generator adv · {seed}')
+            axes[1, 1].plot(logs.epoch, logs.disc, '--', label=f'discriminator · {seed}')
+        selected_rows.append(dict(condition=condition, seed=seed, best_epoch=int(best.epoch),
+                                  best_val_mae=best.val_mae, final_train_mae=logs.iloc[-1].train_mae,
+                                  train_seconds=logs.train_seconds.sum()))
+    axes[0, column].set(title=f'{condition.upper()}: train / validation', ylabel='Masked MAE')
+axes[1, 0].set(title='Training L1', ylabel='Loss')
+axes[1, 1].set(title='GAN losses', ylabel='Loss')
+for ax in axes.flat:
+    ax.set_xlabel('Epoch')
+    ax.legend(fontsize=8)
+    ax.grid(alpha=.25)
+fig.tight_layout()
+fig.savefig(OUT / 'learning_curves.png')
+plt.show()
+selected_models = pd.DataFrame(selected_rows)
+display(selected_models)
+selected_models.to_csv(OUT / 'selected_models.csv', index=False)
+print(f'모델 선택 완료 · {len(selected_models)}개 · validation MAE 기준')
 frozen = dict(checkpoints={p:sha(p) for p in checkpoints}, manifest_sha256=sha(DATA/'manifest.jsonl'),
               selection='minimum validation masked MAE', test_used_for_selection=False, training_origin='A6000' if ACTION=='pretrained' else 'current runtime')
 fpath = OUT / 'frozen_selection.json'
@@ -281,15 +409,26 @@ if fpath.exists():
     assert previous == frozen, '테스트 평가 후 모델 변경: 별도 연구로 분리하세요.'
 fpath.write_text(json.dumps(frozen, indent=2))
 ''')
-md('''## 7. 최종 테스트 평가
-기준선과 모든 모델을 같은 테스트 이미지에서 평가합니다. MAE↓, PSNR↑, LPIPS↓. 전체 SSIM은 마스크 밖 원본 복사의 영향을 받으므로 보조 지표입니다. LPIPS는 텍스트 합집합 bbox + 16px 여백을 128×128로 맞춘 AlexNet v0.1입니다. 첫 실행에는 가중치를 내려받습니다.''')
-code('''require_ready('6. 학습 곡선과 검증 기준 모델 선택', DATA/'manifest.jsonl', OUT/'frozen_selection.json')
+md('''## 7. 테스트 성능
+Telea와 모든 모델을 동일한 테스트 이미지에서 평가한다. 진행 로그는 처리 이미지 수, 완료율, 경과 시간과 예상 남은 시간을 표시한다.
+
+| 지표 | 측정 대상 | 방향 |
+|---|---|---|
+| Masked MAE | 마스크 내부의 평균 절대 오차 | 낮을수록 좋음 |
+| Masked PSNR | 마스크 내부의 신호 대 잡음비 | 높을수록 좋음 |
+| ROI LPIPS | 문자 영역 bbox + 16px 여백, 128×128, AlexNet v0.1 | 낮을수록 좋음 |
+| Boundary MAE | 마스크 경계 주변 오차 | 낮을수록 좋음 |
+| SSIM | 전체 이미지 구조 유사도 | 높을수록 좋음 |
+
+마스크 밖 픽셀은 입력에서 복사한다. 따라서 전체 SSIM은 보조 지표로 해석한다.''')
+code(
+    '''require_ready('6. 학습 곡선과 검증 기준 모델 선택', DATA/'manifest.jsonl', OUT/'frozen_selection.json')
 checkpoints = [str(run_folder(c,s)/'best.pt') for s in settings['seeds'] for c in ['l1','gan']]
 require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 frozen = json.loads((OUT/'frozen_selection.json').read_text())
 assert frozen['manifest_sha256'] == sha(DATA/'manifest.jsonl'), '모델 선택 후 데이터가 변경되었습니다.'
 assert {str((WORK/p).resolve()):h for p,h in frozen['checkpoints'].items()} == {p:sha(p) for p in checkpoints}, '모델 선택 후 가중치가 변경되었습니다.'
-# 실패한 재평가 뒤 이전 파일을 성공한 현재 결과로 내보내지 않습니다.
+# 평가 산출물 초기화
 for name in ['evaluation_complete.json','condition_summary.csv','detail_comparison.png','failures_l1.csv','failures_gan.csv','method_means.csv']:
     (OUT/name).unlink(missing_ok=True)
 evaluate(str(DATA), checkpoints, str(OUT/'test'), device=DEVICE, split='test', with_lpips=True)
@@ -301,9 +440,14 @@ evaluation_state = dict(experiment=record, manifest_sha256=sha(DATA/'manifest.js
 (OUT/'evaluation_complete.json').write_text(json.dumps(evaluation_state,indent=2))
 display(table)
 table.to_csv(OUT / 'method_means.csv')
-''')
-md('''## 8. 조건별 평균·시드 변동·개선 신뢰구간
-시드별 지표의 평균이며 예측 앙상블이 아닙니다. 단일 시드에서는 seed 표준편차를 추정할 수 없습니다. bootstrap은 같은 배경의 한·영 이미지를 함께 재표집하며 시드 평균을 고정합니다. 새 학습 seed 전체의 불확실성을 나타내지 않습니다.''')
+'''
+)
+md(
+    '''## 8. 조건별 성능과 오차 분포
+모델별 테스트 평균을 조건별로 집계하고, 학습 seed 사이의 표준편차를 계산한다. 단일 seed의 표준편차는 결측값으로 표시한다. MAE 차이의 95% 신뢰구간은 같은 배경의 한·영 이미지를 묶어 5,000회 bootstrap한 결과이며, 학습 seed 평균을 고정한 데이터 표본 변동을 나타낸다.
+
+성능 막대그래프는 조건별 평균을, 산점도와 히스토그램은 이미지별 개선·악화 양상을 보여준다. MAE 차이는 **모델 − Telea**로 정의하므로 음수일 때 개선이다.'''
+)
 code('''df, table, metric_names = completed_test_results()
 baseline = df[df.method == 'telea'].set_index('id')
 summary_rows = []
@@ -327,9 +471,61 @@ display(summary)
 summary.to_csv(OUT/'condition_summary.csv',index=False)
 display(df.groupby(['method','language'])[metric_names].mean())
 display(df.groupby(['method','background'])[metric_names].mean())
+
+# 조건별 평균 지표와 배경 bootstrap 신뢰구간
+condition_table = pd.concat([
+    table.loc[['telea']].rename(index={'telea': 'Telea'}),
+    summary.set_index('condition')[metric_names].rename(index={'l1': 'L1', 'gan': 'GAN'})
+])
+fig, axes = plt.subplots(1, 3, figsize=(14, 4))
+for ax, metric in zip(axes, ['masked_mae', 'masked_psnr', 'roi_lpips']):
+    condition_table[metric].plot.bar(ax=ax, rot=0, color=['#929aa5', '#2878b5', '#e58a2b'])
+    ax.set_title(metric)
+    ax.set_xlabel('')
+    for i, value in enumerate(condition_table[metric]):
+        ax.annotate(f'{value:.4f}', (i, value), ha='center', va='bottom', fontsize=9)
+    ax.margins(y=.18)
+fig.tight_layout()
+fig.savefig(OUT / 'condition_metrics.png')
+plt.show()
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+for index, row in summary.iterrows():
+    delta = row.masked_mae - table.loc['telea', 'masked_mae']
+    axes[0].plot([row.mae_delta_ci_low, row.mae_delta_ci_high], [index, index], linewidth=3)
+    axes[0].scatter(delta, index, s=60)
+    names = [f'refiner_{row.condition}_seed{s}' for s in settings['seeds']]
+    errors = df[df.method.isin(names)].groupby('id').masked_mae.mean()
+    deltas = errors - baseline.masked_mae
+    axes[1].hist(deltas, bins=30, alpha=.55, label=row.condition.upper())
+axes[0].set_yticks(range(len(summary)), summary.condition.str.upper())
+axes[0].set(title='MAE difference: background bootstrap 95% CI', xlabel='Model − Telea')
+axes[1].set(title='Per-image MAE difference', xlabel='Model − Telea', ylabel='Images')
+for ax in axes:
+    ax.axvline(0, color='black', linestyle='--', linewidth=1)
+axes[1].legend()
+fig.tight_layout()
+fig.savefig(OUT / 'improvement_distribution.png')
+plt.show()
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+for ax, condition in zip(axes, ['l1', 'gan']):
+    names = [f'refiner_{condition}_seed{s}' for s in settings['seeds']]
+    errors = df[df.method.isin(names)].groupby('id').masked_mae.mean().reindex(baseline.index)
+    ax.scatter(baseline.masked_mae, errors, s=12, alpha=.4)
+    upper = max(baseline.masked_mae.max(), errors.max()) * 1.05
+    ax.plot([0, upper], [0, upper], '--', color='black', linewidth=1)
+    ax.set(title=condition.upper(), xlabel='Telea MAE', ylabel='Model MAE', xlim=(0, upper), ylim=(0, upper))
+    ax.set_aspect('equal')
+fig.tight_layout()
+fig.savefig(OUT / 'per_image_comparison.png')
+plt.show()
+print(f'집계 완료 · 테스트 {len(baseline):,}장 · 평가 행 {len(df):,}개')
 ''')
-md('''## 9. 생성 예시와 실패 사례
-전체 비교 이미지와 마스크 영역 확대 이미지를 함께 확인합니다. 예시는 테스트 순서상 첫 이미지이며 유리한 결과만 선별한 것이 아닙니다. 실패 사례는 모든 시드의 샘플별 MAE 평균이 Telea보다 더 커진 순서입니다.''')
+md(
+    '''## 9. 복원 예시와 실패 분석
+테스트 순서상 첫 이미지들의 전체 복원 결과와 첫 이미지의 문자 영역 확대 결과를 비교한다. 실패 표는 모든 seed의 이미지별 MAE를 평균한 뒤 Telea보다 오차가 증가한 순서로 정렬한다. 개선 이미지 수와 실패 사례를 함께 살펴 복잡한 구조·질감에서 남는 오차를 분석한다.'''
+)
 code('''df, table, metric_names = completed_test_results()
 baseline = df[df.method == 'telea'].set_index('id')
 display(DisplayImage(filename=str(OUT/'test/comparison.jpg'), width=1400))
@@ -367,21 +563,35 @@ for condition in ['l1','gan']:
     print(condition, '개선 이미지:', int((failures.delta<0).sum()), '/', len(failures))
     display(failures.head(10))
 ''')
-md('''## 10. 결과 해석과 한계
-실행 결과를 확인한 뒤 아래 내용을 작성하세요. 개선을 사전에 가정하지 않습니다.
+md(
+    '''## 10. 결과 해석
+L1·경계 손실은 픽셀과 경계 오차를 줄이는 방향으로, 적대적 손실은 조건부 판별기가 평가하는 복원 패턴을 학습하는 방향으로 작용한다. 아래 요약은 이번 테스트에서 계산한 지표를 바탕으로 두 조건의 개선율과 지각 품질을 비교한다.
 
-1. Telea 대비 두 조건의 MAE·PSNR·LPIPS는 각각 어떻게 달라졌는가?
-2. 픽셀 오차와 지각 지표의 순위가 다른가? L1과 적대적 손실의 목적과 연결해 설명한다.
-3. 복잡한 구조·질감과 단순한 배경에서 어떤 차이가 있는가? 확대 이미지의 흐림·경계 단절을 확인한다.
-4. 정확한 합성 마스크, 단문, 공유 폰트라는 조건이 일반화를 어떻게 제한하는가?
-5. 단일 시드 pilot과 3시드 full의 불확실성 차이를 구분한다.
+실험 범위는 정확한 합성 마스크가 주어진 단문 제거와 공유 폰트의 한·영 데이터이다. 자연 촬영 문자에 대한 적용에서는 마스크 검출, 폰트와 배경 분포의 차이를 추가로 고려해야 한다.'''
+)
+code('''df, table, metric_names = completed_test_results()
+report_summary = pd.read_csv(OUT / 'condition_summary.csv')
+paragraphs = [f"이번 실행: 테스트 이미지 {df['id'].nunique():,}장, 학습 seed {len(settings['seeds'])}개를 평가했다."]
+for _, row in report_summary.iterrows():
+    direction = '감소' if row.mae_improvement_percent >= 0 else '증가'
+    paragraphs.append(
+        f"- **{row.condition.upper()}**: masked MAE {row.masked_mae:.6f}, "
+        f"Telea 대비 {abs(row.mae_improvement_percent):.2f}% {direction}. "
+        f"PSNR {row.masked_psnr:.3f} dB, ROI LPIPS {row.roi_lpips:.5f}. "
+        f"MAE 차이의 95% 구간은 [{row.mae_delta_ci_low:.6f}, {row.mae_delta_ci_high:.6f}]이다."
+    )
+best_pixel = report_summary.loc[report_summary.masked_mae.idxmin(), 'condition'].upper()
+best_perceptual = report_summary.loc[report_summary.roi_lpips.idxmin(), 'condition'].upper()
+paragraphs.append(f"학습 조건 중 평균 MAE가 가장 낮은 조건은 **{best_pixel}**, 평균 LPIPS가 가장 낮은 조건은 **{best_perceptual}**이다.")
+interpretation = chr(10).join(paragraphs)
+display(Markdown(interpretation))
+(OUT / 'interpretation.md').write_text(interpretation)
 
-OCR·번역·실제 촬영 환경은 검증하지 않았습니다. 이 모델은 Telea를 사용하는 결합 모델입니다. 결정적 복원이므로 같은 입력에서 다양한 출력을 생성하는 모델은 아닙니다.
-
-**별도 서버 실험 참고값(Colab 실행 결과 아님):** 테스트 1,000장/3개 시드에서 Telea MAE 0.086535, L1 보정 0.078597, GAN 보정 0.079589. ROI LPIPS는 각각 0.17934, 0.16730, 0.16399였습니다. 직접 학습 pilot 결과와 같은 실험으로 취급하지 않습니다. pretrained 모드에서는 동일한 체크포인트와 테스트 입력으로 재평가하되 라이브러리·장치 차이에 따른 수치 차이를 확인합니다.''')
-md('''## 11. 재현 정보·결과 저장
-이 셀은 7번 평가 셀이 성공한 뒤 실행합니다. 앞선 셀에 오류가 있으면 가장 처음 발생한 오류부터 해결하세요. 가중치 모드에서는 `data/pilot`을 사용하지 않습니다.
-설정, 코드 해시, 패키지 버전, 학습 로그, 체크포인트, 평가 결과를 ZIP으로 저장합니다. 원본 데이터는 크기와 개별 이미지 이용 조건을 고려해 ZIP에 포함하지 않고 manifest와 출처 목록을 보존합니다. ZIP은 결과 보관용이며, 재개하려면 같은 데이터도 준비해야 합니다. 노트북 자체는 Colab의 `파일 → 다운로드 → .ipynb 다운로드`로 **실행 출력이 포함된 버전**을 별도로 저장하세요.''')
+''')
+md(
+    '''## 11. 실험 산출물
+설정, 학습 로그, 선택된 가중치, 평가 표, 시각화와 실행 환경을 ZIP으로 묶는다. 데이터는 manifest와 출처 목록으로 기록한다. 아래 목록은 저장된 결과 파일과 크기를 보여준다.'''
+)
 code('''df, table, metric_names = completed_test_results()
 require_ready('8. 조건별 집계와 9. 생성 예시', OUT/'condition_summary.csv', OUT/'detail_comparison.png',
               OUT/'failures_l1.csv', OUT/'failures_gan.csv')
@@ -404,16 +614,29 @@ with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
     for path in [DATA/'manifest.jsonl', DATA/'validation.json', DATA/'generation.json',
                  BUNDLE_ROOT/'data/coco/sources.json' if ACTION=='pretrained' else WORK/'data/coco/sources.json', WORK/'pyproject.toml']:
         if path.exists(): z.write(path,str(path.relative_to(WORK)))
-print('저장:', archive, 'bytes:', archive.stat().st_size)
+outputs = [dict(file=str(p.relative_to(OUT)), KiB=round(p.stat().st_size / 1024, 1))
+           for p in sorted(OUT.rglob('*')) if p.is_file()]
+display(pd.DataFrame(outputs))
+print(f'결과 ZIP: {archive.name} · {archive.stat().st_size / 1024**2:.1f} MiB')
 from google.colab import files
 files.download(str(archive))
 ''')
 for i, cell in enumerate(cells):
     cell['id'] = f'cell-{i:03d}'
-nb = dict(nbformat=4, nbformat_minor=5, metadata=dict(kernelspec=dict(display_name='Python 3',language='python',name='python3'),language_info=dict(name='python'),colab=dict(name='assignment.ipynb',provenance=[]),accelerator='GPU'), cells=cells)
-path=ROOT/'notebooks/assignment.ipynb'
+nb = dict(
+    nbformat=4,
+    nbformat_minor=5,
+    metadata=dict(
+        kernelspec=dict(display_name='Python 3', language='python', name='python3'),
+        language_info=dict(name='python'),
+        colab=dict(name='assignment.ipynb', provenance=[]),
+        accelerator='GPU',
+    ),
+    cells=cells,
+)
+path = ROOT / 'notebooks/assignment.ipynb'
 path.parent.mkdir(exist_ok=True)
-path.write_text(json.dumps(nb,ensure_ascii=False,indent=1)+'\n')
+path.write_text(json.dumps(nb, ensure_ascii=False, indent=1) + '\n')
 print(path, len(cells), 'cells')
 if __name__ == '__main__':
     pass

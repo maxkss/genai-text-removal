@@ -1,4 +1,5 @@
 """Verify and unpack the project's immutable A6000 evaluation bundle."""
+
 import hashlib
 import json
 import shutil
@@ -26,19 +27,30 @@ def download_bundle(url, destination, expected_sha256):
     if urlparse(url).scheme != 'https':
         raise ValueError('A public HTTPS download URL is required')
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(prefix='.download-', dir=destination.parent, delete=False) as f:
+    with tempfile.NamedTemporaryFile(
+        prefix='.download-', dir=destination.parent, delete=False
+    ) as f:
         temp = Path(f.name)
     try:
-        request = urllib.request.Request(url, headers={'User-Agent': 'genai-text-removal-colab/1.0'})
-        with urllib.request.urlopen(request, timeout=90) as response, temp.open('wb') as output:
+        request = urllib.request.Request(
+            url, headers={'User-Agent': 'genai-text-removal-colab/1.0'}
+        )
+        with (
+            urllib.request.urlopen(request, timeout=90) as response,
+            temp.open('wb') as output,
+        ):
             downloaded = 0
             for chunk in iter(lambda: response.read(1024 * 1024), b''):
                 output.write(chunk)
                 downloaded += len(chunk)
-                if downloaded // (16 * 1024 * 1024) > (downloaded-len(chunk)) // (16 * 1024 * 1024):
+                if downloaded // (16 * 1024 * 1024) > (downloaded - len(chunk)) // (
+                    16 * 1024 * 1024
+                ):
                     print(f'Downloaded {downloaded / 1024**2:.0f} MiB', flush=True)
         if file_sha(temp) != expected_sha256:
-            raise ValueError('Downloaded ZIP SHA256 mismatch; existing file was preserved')
+            raise ValueError(
+                'Downloaded ZIP SHA256 mismatch; existing file was preserved'
+            )
         temp.replace(destination)
     finally:
         temp.unlink(missing_ok=True)
@@ -81,14 +93,16 @@ def load_bundle(archive, destination, expected_sha256):
     with zipfile.ZipFile(archive) as z:
         info = json.loads(z.read('bundle.json'))
         names = z.namelist()
-        if len(names) != len(set(names)) or set(names) != set(info['files']) | {'bundle.json'}:
+        if len(names) != len(set(names)) or set(names) != set(info['files']) | {
+            'bundle.json'
+        }:
             raise ValueError('Unexpected or duplicate ZIP members')
         for name in names:
             p = PurePosixPath(name)
             if p.is_absolute() or '..' in p.parts or '\\' in name:
                 raise ValueError('Unsafe ZIP member')
         if destination.exists():
-            if json.loads((destination/'bundle.json').read_text()) != info:
+            if json.loads((destination / 'bundle.json').read_text()) != info:
                 raise ValueError('Existing bundle differs; choose a new destination')
             return verify_bundle(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)

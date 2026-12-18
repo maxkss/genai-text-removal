@@ -15,13 +15,13 @@
 
 노트북에는 Colab 실행 결과를 미리 넣지 않았다. Colab 실행 후 출력이 포함된 `.ipynb`와 결과 ZIP을 저장해야 한다. 로컬 검증과 Colab 실제 실행은 구분한다. 중단한 학습은 같은 설정으로 셀을 재실행하면 마지막 epoch에서 재개한다. 런타임 초기화 시 `/content`가 사라지므로 결과를 다운로드한다.
 
-패키지를 다시 만들 때는 `python3 scripts/export_pretrained_bundle.py`를 실행한다. 이후 `python3 scripts/build_colab_notebook.py`로 노트북에 포함된 코드와 패키지 체크섬을 갱신한다. 노트북 생성 명령은 기존 실행 출력을 지우므로 실행 결과를 보관한 사본과 구분한다.
+패키지를 다시 만들 때는 `python3 scripts/export_pretrained_bundle.py`를 실행한다. 노트북 생성 의존성은 `pip install -e ".[notebook]"`으로 설치한다. 이후 `python3 scripts/build_colab_notebook.py`로 노트북에 포함된 코드와 패키지 체크섬을 갱신한다. 노트북 생성 명령은 기존 실행 출력을 지우므로 실행 결과를 보관한 사본과 구분한다.
 
 로컬 CPU smoke 학습·평가와 결과 집계·ZIP 저장 검증은 [노트북 검증 기록](notebooks/VALIDATION.md)에 정리했다.
 
 ### 직접 학습 중 마스크 생성 오류
 
-`Cannot render valid matched mask: New start`가 나오면 최신 노트북(시작 셀에 `2026-12-18.2` 표시)을 사용한다. 한·영 마스크를 함께 재시도하도록 수정했으며, 생성이 중단되어 manifest가 없는 폴더는 데이터 준비 셀을 다시 실행해 완성할 수 있다. 이미 생성된 정상 데이터는 재검증 후 재사용한다. 뒤의 `manifest.jsonl` 관련 오류는 데이터 생성 실패에 따른 후속 오류이므로 가장 처음 실패한 셀부터 해결한다. 기존 가중치만 평가하려면 `ACTION='pretrained'`로 설정 셀 전체를 실행한다.
+`Cannot render valid matched mask: New start`가 나오면 최신 노트북(시작 셀에 `2026-12-18.4` 표시)을 사용한다. 한·영 마스크를 함께 재시도하도록 수정했으며, 생성이 중단되어 manifest가 없는 폴더는 데이터 준비 셀을 다시 실행해 완성할 수 있다. 이미 생성된 정상 데이터는 재검증 후 재사용한다. 뒤의 `manifest.jsonl` 관련 오류는 데이터 생성 실패에 따른 후속 오류이므로 가장 처음 실패한 셀부터 해결한다. 기존 가중치만 평가하려면 `ACTION='pretrained'`로 설정 셀 전체를 실행한다.
 
 ## 공개 저장소 구성
 
