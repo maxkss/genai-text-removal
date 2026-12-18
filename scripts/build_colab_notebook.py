@@ -67,7 +67,7 @@ import hashlib
 import zipfile
 import time
 
-NOTEBOOK_VERSION = '2026-12-18.6'
+NOTEBOOK_VERSION = '2026-12-18.7'
 print('Notebook version:', NOTEBOOK_VERSION)
 WORK = Path('/content/genai_text_removal').resolve()
 WORK.mkdir(parents=True, exist_ok=True)
@@ -146,9 +146,9 @@ import cv2
 from PIL import Image
 
 plt.rcParams.update({
-    'figure.dpi': 120, 'savefig.dpi': 160, 'font.size': 14,
-    'axes.titlesize': 17, 'axes.titleweight': 'bold', 'axes.labelsize': 14,
-    'xtick.labelsize': 13, 'ytick.labelsize': 13, 'legend.fontsize': 12,
+    'figure.dpi': 100, 'savefig.dpi': 160, 'font.size': 11,
+    'axes.titlesize': 12, 'axes.titleweight': 'bold', 'axes.labelsize': 11,
+    'xtick.labelsize': 10, 'ytick.labelsize': 10, 'legend.fontsize': 9,
     'lines.linewidth': 2.2, 'axes.spines.top': False, 'axes.spines.right': False,
 })
 
@@ -323,7 +323,7 @@ metadata = pd.DataFrame(records)
 observed = metadata[metadata['split'] == 'test'] if ACTION == 'pretrained' else metadata
 
 # 분할 규모와 관측 대상의 마스크 면적 분포
-fig, axes = plt.subplots(2, 1, figsize=(9, 9))
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.3))
 counts = metadata.groupby(['split', 'language']).size().unstack(fill_value=0)
 counts.reindex(['train', 'val', 'test']).plot.bar(ax=axes[0], rot=0)
 axes[0].set(title='Dataset manifest', ylabel='Images', xlabel='Split')
@@ -340,7 +340,7 @@ display(observed.groupby(['split', 'language', 'background_kind']).agg(
 
 # 첫 테스트 배경의 한·영 합성 쌍
 preview = metadata[metadata['split'] == 'test'].head(2)
-fig, axes = plt.subplots(2, 3, figsize=(10, 7))
+fig, axes = plt.subplots(2, 3, figsize=(8, 5))
 for row_index, (_, row) in enumerate(preview.iterrows()):
     for col_index, field in enumerate(['source', 'mask', 'target']):
         with Image.open(DATA / row[field]) as im:
@@ -411,8 +411,7 @@ require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
 
 # 학습·검증 오차와 목적함수의 변화
-fig, axes = plt.subplots(4, 1, figsize=(9, 20))
-axes = axes.reshape(2, 2)
+fig, axes = plt.subplots(2, 2, figsize=(10, 6.5))
 selected_rows = []
 for column, condition in enumerate(['l1', 'gan']):
     for seed in settings['seeds']:
@@ -433,7 +432,7 @@ axes[1, 0].set(title='Our models: training L1', ylabel='Loss')
 axes[1, 1].set(title='Ours B: GAN losses', ylabel='Loss')
 for ax in axes.flat:
     ax.set_xlabel('Epoch')
-    ax.legend(fontsize=12)
+    ax.legend(fontsize=9)
     ax.grid(alpha=.25)
 fig.tight_layout()
 fig.savefig(OUT / 'learning_curves.png')
@@ -530,19 +529,20 @@ condition_table = pd.concat([
     table.loc[['telea']].rename(index={'telea': MODEL_LABELS['telea']}),
     summary.set_index('condition')[metric_names].rename(index={'l1': MODEL_LABELS['l1'], 'gan': MODEL_LABELS['gan']})
 ])
-fig, axes = plt.subplots(3, 1, figsize=(9, 14))
+fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.4))
 for ax, metric in zip(axes, ['masked_mae', 'masked_psnr', 'roi_lpips']):
     condition_table[metric].plot.bar(ax=ax, rot=0, color=['#929aa5', '#2878b5', '#e58a2b'])
-    ax.set_title({'masked_mae': 'Masked MAE (lower is better)', 'masked_psnr': 'Masked PSNR (higher is better)', 'roi_lpips': 'ROI LPIPS (lower is better)'}[metric])
+    ax.set_title({'masked_mae': 'Masked MAE ↓', 'masked_psnr': 'Masked PSNR ↑', 'roi_lpips': 'ROI LPIPS ↓'}[metric])
     ax.set_xlabel('')
+    ax.set_xticklabels(['Baseline' + chr(10) + 'Telea', 'Ours A' + chr(10) + 'L1 refiner', 'Ours B' + chr(10) + 'GAN refiner'])
     for i, value in enumerate(condition_table[metric]):
-        ax.annotate(f'{value:.4f}', (i, value), ha='center', va='bottom', fontsize=14, fontweight='bold')
+        ax.annotate(f'{value:.4f}', (i, value), ha='center', va='bottom', fontsize=10, fontweight='bold')
     ax.margins(y=.18)
 fig.tight_layout()
 fig.savefig(OUT / 'condition_metrics.png')
 plt.show()
 
-fig, axes = plt.subplots(2, 1, figsize=(10, 10))
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
 for index, row in summary.iterrows():
     delta = row.masked_mae - table.loc['telea', 'masked_mae']
     axes[0].plot([row.mae_delta_ci_low, row.mae_delta_ci_high], [index, index], linewidth=3)
@@ -552,8 +552,8 @@ for index, row in summary.iterrows():
     deltas = errors - baseline.masked_mae
     axes[1].hist(deltas, bins=30, alpha=.55, label=MODEL_LABELS[row.condition])
 axes[0].set_yticks(range(len(summary)), summary.condition.map(MODEL_LABELS))
-axes[0].set(title='Our models vs baseline: MAE difference (95% CI)', xlabel='Our model MAE − Baseline Telea MAE')
-axes[1].set(title='Per-image MAE difference', xlabel='Our model MAE − Baseline Telea MAE', ylabel='Images')
+axes[0].set(title='MAE difference (95% CI)', xlabel='Our model − Baseline Telea (MAE)')
+axes[1].set(title='Per-image MAE difference', xlabel='Our model − Baseline Telea (MAE)', ylabel='Images')
 for ax in axes:
     ax.axvline(0, color='black', linestyle='--', linewidth=1)
 axes[1].legend()
@@ -561,7 +561,7 @@ fig.tight_layout()
 fig.savefig(OUT / 'improvement_distribution.png')
 plt.show()
 
-fig, axes = plt.subplots(2, 1, figsize=(8, 13))
+fig, axes = plt.subplots(1, 2, figsize=(8, 3.8))
 
 # 대각선 아래의 점은 Telea보다 오차가 줄어든 이미지다. 축 범위를 같게 두어 개선 방향을 읽는다.
 for ax, condition in zip(axes, ['l1', 'gan']):
@@ -585,7 +585,7 @@ code('''df, table, metric_names = completed_test_results()
 baseline = df[df.method == 'telea'].set_index('id')
 # 표본별 패널을 따로 표시해 여러 모델을 한 줄로 축소할 때 생기는 글자 뭉개짐을 줄인다.
 for panel_path in sorted((OUT / 'test').glob('comparison_[0-9][0-9].jpg'))[:2]:
-    display(DisplayImage(filename=str(panel_path), width=1000))
+    display(DisplayImage(filename=str(panel_path), width=720))
 
 # 실제 출력으로 확대 비교: 첫 seed, 첫 테스트 샘플
 from PIL import Image
@@ -608,7 +608,7 @@ images['Target · Ground truth'] = sample['target'].permute(1,2,0).numpy()
 y,x = np.where(mask>0)
 y0,y1=max(0,y.min()-16),min(256,y.max()+17)
 x0,x1=max(0,x.min()-16),min(256,x.max()+17)
-fig, axes = plt.subplots(3, 2, figsize=(11, 12))
+fig, axes = plt.subplots(2, 3, figsize=(9, 5.2))
 for ax in axes.flat:
     ax.axis('off')
 for ax,(name,arr) in zip(axes.flat,images.items()):

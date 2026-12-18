@@ -1,0 +1,39 @@
+{
+  "notebook_version": "2026-12-18.7",
+  "notebook_sha256": "a7bc147dd58866023544f97a176c4cbdcb22ef5c0c70fcc570e26fc7b873503d",
+  "passed": true,
+  "scope": "Re-rendered all seven report figures from prior 7000-row evaluation; no retraining or full evaluation",
+  "output": "/tmp/colab-audit-pretrained-o2ta6nap/results/colab_pretrained_layout_v7",
+  "saved_pixels": {
+    "detail_comparison.png": [
+      1440,
+      832
+    ],
+    "condition_metrics.png": [
+      1680,
+      544
+    ],
+    "data_examples.png": [
+      1280,
+      800
+    ],
+    "learning_curves.png": [
+      1600,
+      1040
+    ],
+    "per_image_comparison.png": [
+      1280,
+      608
+    ],
+    "improvement_distribution.png": [
+      1600,
+      576
+    ],
+    "data_distribution.png": [
+      1440,
+      528
+    ]
+  },
+  "display_dpi": 100,
+  "save_dpi": 160
+}
