@@ -32,6 +32,8 @@ def main():
     rows = [json.loads(x) for x in (root / 'manifest.jsonl').read_text().splitlines()]
     index_path = root / 'telea/index.json'
     previous = json.loads(index_path.read_text()) if index_path.exists() else {}
+
+    # manifest·OpenCV 버전·반경이 같은 캐시만 재사용하며, 개별 이미지 해시가 달라진 항목은 다시 계산한다.
     reusable = (
         previous.get('manifest_sha256') == sha(root / 'manifest.jsonl')
         and previous.get('opencv') == cv2.__version__

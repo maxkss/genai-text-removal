@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 def download(url, path):
-    # Official bucket via a TLS-valid S3 endpoint.
+    # COCO 공식 S3 경로에서 원본 파일을 내려받는다.
     url = url.replace(
         'https://images.cocodataset.org/',
         'https://s3.amazonaws.com/images.cocodataset.org/',
@@ -36,6 +36,7 @@ def download(url, path):
             time.sleep(2**attempt)
 
 
+# 전체 주석 ZIP 대신 필요한 바이트 범위를 HTTP Range로 읽어 이미지 명세를 가져온다.
 class RemoteZip(io.RawIOBase):
     def __init__(self, url):
         self.url = url
@@ -91,6 +92,8 @@ def main():
         annotation.write_bytes(raw)
     meta = json.loads(annotation.read_text())
     licenses = {x['id']: x for x in meta['licenses']}
+
+    # 이미지 ID의 해시 순서로 표본을 고정하고 출처 URL·라이선스·원본 해시를 함께 저장한다.
     candidates = sorted(
         meta['images'], key=lambda x: hashlib.sha256(str(x['id']).encode()).hexdigest()
     )[: a.count]

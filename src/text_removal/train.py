@@ -97,6 +97,8 @@ def run(cfg):
         or validation['manifest_sha256'] != cfg['manifest_sha256']
     ):
         raise ValueError('Dataset has not passed validation for this manifest')
+
+    # 생성기를 seed별로 초기화하고 초기 가중치 해시를 기록해 A/B 조건의 동일한 출발점을 비교한다.
     g = build_generator(cfg).to(device)
     initial_hash = model_hash(g)
     if cfg.get('initialize_from') and not cfg.get('resume'):
@@ -107,6 +109,8 @@ def run(cfg):
             raise ValueError('Warm start dataset mismatch')
         g.load_state_dict(initial['model'])
         initial_hash = model_hash(g)
+
+    # GAN 조건에만 판별기와 별도 optimizer를 구성한다. 생성기 구조와 기본 학습률은 두 조건이 공유한다.
     d = PatchGAN(cfg['base']).to(device) if cfg['condition'] == 'gan' else None
     og = torch.optim.Adam(g.parameters(), lr=cfg['lr'], betas=(0.5, 0.999))
     od = (
@@ -114,6 +118,8 @@ def run(cfg):
         if d
         else None
     )
+
+    # 학습 후반부에는 학습률을 선형으로 낮추며, CUDA에서만 혼합 정밀도와 gradient scaling을 적용한다.
     decay = lambda epoch: min(
         1.0, max(0.0, (cfg['epochs'] - epoch) / max(1, cfg['epochs'] // 2))
     )
@@ -122,6 +128,8 @@ def run(cfg):
     amp = device.type == 'cuda' and cfg['amp']
     scaler = torch.amp.GradScaler('cuda', enabled=amp)
     start, step, best = 0, 0, float('inf')
+
+    # 재개 시 모델뿐 아니라 optimizer·scheduler·난수 상태도 복원해 이어지는 학습 순서를 유지한다.
     if cfg.get('resume'):
         ck = torch.load(cfg['resume'], map_location=device, weights_only=False)
         for k in (
@@ -195,6 +203,7 @@ def run(cfg):
         ),
     )
 
+    # 진단 단계에서는 가중치를 갱신하지 않고 표본 수로 가중한 masked MAE를 계산한다.
     def measure(ds):
         g.eval()
         values = []
@@ -232,6 +241,7 @@ def run(cfg):
         torch.cuda.reset_peak_memory_stats()
     stop = min(cfg['epochs'], cfg.get('stop_after') or cfg['epochs'])
     for epoch in range(start, stop):
+        # epoch별 데이터 순서를 seed로 고정해 같은 seed의 두 조건이 동일한 미니배치를 보도록 한다.
         order_generator = torch.Generator().manual_seed(cfg['seed'] + epoch)
         loader = DataLoader(
             train,
@@ -257,6 +267,8 @@ def run(cfg):
             with torch.autocast(device.type, enabled=amp):
                 p = g(b['x'])
                 y = composite(b['source'], p, b['mask'])
+
+            # 판별기 갱신: 실제 정답과 생성 결과를 비교한다. detach로 생성기까지 역전파되는 것을 끊는다.
             if d:
                 for param in d.parameters():
                     param.requires_grad_(True)
@@ -273,6 +285,7 @@ def run(cfg):
             else:
                 dl = torch.zeros((), device=device)
             with torch.autocast(device.type, enabled=amp):
+                # 생성기 갱신: L1·경계 기울기 손실을 결합하고 warm-up 이후 적대적 손실을 추가한다.
                 l1 = masked_l1(p.float(), b['target'], b['mask'])
                 adv = (
                     adversarial(d(b['x'], y), b['mask'], True)
@@ -311,6 +324,8 @@ def run(cfg):
                 pin_memory=device.type == 'cuda',
             )
         )
+
+        # 모델 선택에는 validation MAE만 사용한다. 마지막 상태는 재개용, 최적 상태는 테스트 평가용으로 저장한다.
         improved = val_mae < best
         best = min(best, val_mae)
         sg.step()

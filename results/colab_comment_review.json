@@ -1,0 +1,11 @@
+{
+  "notebook_version": "2026-12-18.5",
+  "notebook_sha256": "be4513793bb3b484295394efb54a1cf8361526e00d71dcc099e50d399bb4a3c9",
+  "reference_commit": "dda9eec866125ee87426409f6c8494fa5c6f4cf2",
+  "validation": "AST equality for all Python cells and embedded sources, except version label",
+  "comment_lines_before": 23,
+  "comment_lines_after": 84,
+  "markdown_unchanged": true,
+  "full_execution_rerun": false,
+  "passed": true
+}

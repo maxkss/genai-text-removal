@@ -15,6 +15,7 @@ from .models import build_generator, composite
 
 
 def metrics(pred, target, mask):
+    # 마스크 내부 오차와 전체 구조 유사도를 나누어 측정하고, 팽창·침식 차이로 경계 영역을 정의한다.
     error = pred - target
     m = mask.astype(bool)
     mse = float(np.mean(error[m] ** 2))
@@ -46,6 +47,8 @@ def evaluate(
     out.mkdir(parents=True, exist_ok=True)
     ds = TextDataset(data, split, limit)
     models = {}
+
+    # 같은 데이터 명세로 학습된 가중치를 읽고 평가 모드로 전환한다. 모든 방법은 동일한 테스트 표본을 사용한다.
     for path in checkpoints:
         ck = torch.load(path, map_location=device, weights_only=False)
         cfg = ck['config']
@@ -76,12 +79,16 @@ def evaluate(
         src = b['source'].permute(1, 2, 0).numpy()
         target = b['target'].permute(1, 2, 0).numpy()
         mask = b['mask'][0].numpy()
+
+        # Telea 기준선을 현재 입력에서 계산한다. 보정 모델에도 이 Telea 결과와 같은 마스크를 전달한다.
         preds = {
             'telea': cv2.inpaint(
                 np.uint8(np.rint(src * 255)), np.uint8(mask * 255), 3, cv2.INPAINT_TELEA
             ).astype('float32')
             / 255
         }
+
+        # 추론 결과는 원본과 마스크로 합성해 평가한다. 따라서 편집 영역 밖의 값은 모든 방법에서 동일하다.
         with torch.no_grad():
             for name, (model, input_mode) in models.items():
                 x = b['x']
@@ -99,7 +106,7 @@ def evaluate(
             y0, y1 = max(0, int(yy.min()) - 16), min(256, int(yy.max()) + 17)
             x0, x1 = max(0, int(xx.min()) - 16), min(256, int(xx.max()) + 17)
 
-            # Common union bbox + 16px margin, resized to 128x128 for every method.
+            # 모든 방법에서 같은 문자 bbox와 16px 여백을 자른 뒤 128×128로 맞춰 LPIPS를 비교한다.
             def roi(arr):
                 t = (
                     torch.from_numpy(arr[y0:y1, x0:x1].copy())
@@ -123,6 +130,8 @@ def evaluate(
                     .tolist()
                 )
             perceptual_values = dict(zip(preds, values))
+
+        # 표본×방법 단위의 지표를 보존해 언어·배경·seed별 집계와 실패 분석에 재사용한다.
         for name, pred in preds.items():
             rows.append(
                 dict(
@@ -164,6 +173,8 @@ def evaluate(
         w = csv.DictWriter(f, fieldnames=rows[0].keys())
         w.writeheader()
         w.writerows(rows)
+
+    # 전체·한국어·영어 성능을 각각 집계하고, 표본별 CSV와 비교 이미지를 함께 저장한다.
     summary = {}
     for name in ['telea', *models]:
         summary[name] = {}

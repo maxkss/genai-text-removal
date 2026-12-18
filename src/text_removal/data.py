@@ -66,11 +66,12 @@ def procedural(seed, size=256):
 
 
 def font_check(fonts):
+    # Noto CJK 컬렉션의 한국어 face(index 1)에서 합성 문장에 필요한 글리프를 확인한다.
     chars = set(
         ''.join(s for split in TEXT.values() for seq in split.values() for s in seq)
     ) - {' '}
     for p in fonts:
-        cmap = TTFont(str(p), fontNumber=1).getBestCmap()  # Korean face of Noto CJK TTC
+        cmap = TTFont(str(p), fontNumber=1).getBestCmap()
         missing = [c for c in chars if ord(c) not in cmap]
         if missing:
             raise ValueError(f'Missing glyphs {p}: {missing}')
@@ -81,6 +82,7 @@ class MaskRenderError(RuntimeError):
 
 
 def render(background, text, font_path, seed, target_ratio=None):
+    # 문자 크기·외곽선·그림자·회전을 바꾸어 합성할 문자 레이어를 만든다.
     rng = np.random.default_rng(seed)
     for _ in range(100):
         size = int(rng.integers(20, 39))
@@ -117,11 +119,15 @@ def render(background, text, font_path, seed, target_ratio=None):
         x = int(rng.integers(5, 251 - tile.width))
         y = int(rng.integers(5, 251 - tile.height))
         layer.alpha_composite(tile, (x, y))
+
+        # 그림자와 안티앨리어싱까지 포함한 알파 영역을 팽창시켜 제거 마스크로 사용한다.
         alpha = np.asarray(layer)[..., 3]
         radius = int(rng.integers(1, 4))
         mask = cv2.dilate(
             (alpha > 0).astype('uint8'), np.ones((2 * radius + 1,) * 2, 'uint8')
         )
+
+        # 전체 마스크 면적과 언어 쌍의 면적 차이를 함께 제한해 복원 난이도를 맞춘다.
         ratio = float(mask.mean())
         if not 0.02 <= ratio <= 0.25:
             continue
@@ -144,6 +150,8 @@ def render(background, text, font_path, seed, target_ratio=None):
 
 def render_pair(background, texts, font_path, seed, max_attempts=30):
     """Resample both layouts if the first language's area cannot be matched."""
+
+    # 한국어 마스크 면적에 영어를 맞춘다. 배치가 맞지 않으면 두 언어를 같은 시도에서 다시 뽑는다.
     for attempt in range(max_attempts):
         pair_seed = seed + attempt * 10000000
         try:
@@ -172,6 +180,8 @@ def prepare(out, counts=(1000, 200, 200), seed=42, natural_manifest=None):
     if natural_manifest and len(natural) < required:
         raise ValueError(f'Need {required} distinct natural backgrounds')
     rng = np.random.default_rng(seed)
+
+    # 고정 seed로 배경 순서를 정하고, 분할마다 서로 다른 배경을 한 번씩 배정한다.
     rng.shuffle(natural)
     cursor = 0
     records, background_hashes = [], set()
@@ -179,6 +189,8 @@ def prepare(out, counts=(1000, 200, 200), seed=42, natural_manifest=None):
         print(f'Data generation: {split} · {count:,} images', flush=True)
         folder = out / split
         folder.mkdir(parents=True, exist_ok=True)
+
+        # 하나의 정답 배경을 한·영 두 이미지가 공유한다. 자연 배경은 중앙 정사각형으로 잘라 크기를 통일한다.
         for pair in range(count // 2):
             bg_seed = seed + split_idx * 100000 + pair
             if natural and pair < int(count // 2 * 0.8):
@@ -209,6 +221,8 @@ def prepare(out, counts=(1000, 200, 200), seed=42, natural_manifest=None):
                 for lang in ('ko', 'en')
             ]
             font = FONTS[pair % len(FONTS)]
+
+            # 같은 배경에 문자를 합성한 뒤 실제 사용한 seed와 파일 해시를 표본 명세에 기록한다.
             rendered, pair_seed = render_pair(bg, texts, font, bg_seed * 10)
             for language_idx, lang in enumerate(('ko', 'en')):
                 sid = f'{split}_{pair:05d}_{lang}'
@@ -272,6 +286,8 @@ def validate(root):
     records = [
         json.loads(x) for x in (root / 'manifest.jsonl').read_text().splitlines()
     ]
+
+    # 분할 간 배경·문장 중복, 파일 해시, 마스크 밖 픽셀 보존을 표본별로 확인한다.
     splits, texts, hashes, paired = {}, {}, {}, {}
     stats = {}
     for r in records:
@@ -313,7 +329,8 @@ def validate(root):
         },
     )
     (root / 'validation.json').write_text(json.dumps(report, indent=2))
-    # Deterministic contact sheet, one pair per split.
+
+    # 각 분할의 첫 한·영 쌍을 나란히 배치해 합성 이미지·마스크·정답의 대응을 확인한다.
     rows = []
     for split in TEXT:
         for r in [r for r in records if r['split'] == split][:2]:

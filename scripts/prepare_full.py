@@ -66,7 +66,8 @@ def build_pair(task):
     bg.save(target)
     records = []
     ratio = None
-    # Keep sentences disjoint by split; expand combinations within each split.
+
+    # 분할마다 다른 형용사·명사 조합을 사용해 문장을 확장한다.
     ko_adj = {
         'train': [
             '푸른',
@@ -191,9 +192,12 @@ def main():
                 pool.map(phash, [e['path'] for e in sources]),
             )
         )
+
+    # 기존 pilot의 분할을 유지하면서 새 배경을 배정한다. 다른 분할의 유사 배경은 perceptual hash로 제외한다.
     assigned = [(perceptual[i], split) for i, split in previous_natural.items()]
     remaining = [e for e in sources if e['id'] not in previous_natural]
-    # Preserve all old exact hashes, including cross-ID duplicates.
+
+    # 서로 다른 ID라도 원본 해시가 같으면 같은 배경으로 취급한다.
     used_hashes = {r['background_sha256'] for r in old}
     tasks = []
     rejected = []
@@ -224,7 +228,8 @@ def main():
         for idx, entry in enumerate(selected + [None] * need_proc):
             tasks.append((split, idx, entry, 500000 + si * 100000 + idx))
     rows = list(old)
-    # Font validation includes all generated vocabulary before workers start.
+
+    # 병렬 합성에 앞서 확장한 전체 어휘를 폰트로 표현할 수 있는지 확인한다.
     extra = '푸른밝은작은멋진새로운조용한따뜻한시원한맑은고운넓은편안한빛나는즐거운아름다운반가운하늘마을거리공원바다마음시간노래커피여행하루나무'
     from fontTools.ttLib import TTFont
 

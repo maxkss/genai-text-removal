@@ -20,6 +20,8 @@ def file_sha(path):
 
 def download_bundle(url, destination, expected_sha256):
     """Download a public HTTPS release asset atomically and reuse verified files."""
+
+    # 같은 ZIP이 이미 있으면 해시를 확인해 재사용하고, 새 다운로드는 임시 파일에 받은 뒤 교체한다.
     destination = Path(destination)
     if destination.is_file() and file_sha(destination) == expected_sha256:
         print('Using verified cached bundle:', destination, flush=True)
@@ -61,6 +63,8 @@ def download_bundle(url, destination, expected_sha256):
 def verify_bundle(root):
     root = Path(root)
     info = json.loads((root / 'bundle.json').read_text())
+
+    # 패키지 명세의 해시를 실제 파일과 비교한 뒤, 원본 학습 manifest와 테스트 표본의 연결을 확인한다.
     for name, expected in info['files'].items():
         path = PurePosixPath(name)
         if path.is_absolute() or '..' in path.parts or '\\' in name:
@@ -90,6 +94,8 @@ def load_bundle(archive, destination, expected_sha256):
     archive, destination = Path(archive), Path(destination)
     if file_sha(archive) != expected_sha256:
         raise ValueError('ZIP SHA256 mismatch: select the supplied A6000 bundle')
+
+    # ZIP 파일 목록과 경로를 확인하고 임시 디렉터리에 추출한다. 검증이 끝난 패키지만 최종 경로로 옮긴다.
     with zipfile.ZipFile(archive) as z:
         info = json.loads(z.read('bundle.json'))
         names = z.namelist()

@@ -56,11 +56,12 @@ import hashlib
 import zipfile
 import time
 
-NOTEBOOK_VERSION = '2026-12-18.4'
+NOTEBOOK_VERSION = '2026-12-18.5'
 print('Notebook version:', NOTEBOOK_VERSION)
 WORK = Path('/content/genai_text_removal').resolve()
 WORK.mkdir(parents=True, exist_ok=True)
 os.chdir(WORK)
+
 # 실행 경로와 장치 설정
 os.environ.setdefault('CUDA_VISIBLE_DEVICES', '0')
 os.environ['PYTHONPATH'] = str(WORK / 'src')
@@ -110,6 +111,7 @@ PyTorch로 학습·추론을 수행하고, OpenCV로 Telea 복원, Noto CJK 폰�
 code('''command('apt-get', 'update', '-qq')
 command('apt-get', 'install', '-y', '-qq', 'fonts-noto-cjk')
 command(sys.executable, '-m', 'pip', 'install', '-q', '-e', '.', 'torchvision', 'pandas')
+
 # 이전 실행에서 import한 프로젝트 모듈도 새 소스로 다시 불러옵니다.
 import importlib
 for module_name in list(sys.modules):
@@ -155,6 +157,8 @@ EXPERIMENT = 'v1'  # 실험 이름
 assert ACTION in ('pretrained', 'train')
 assert TRAIN_MODE in ('smoke', 'pilot', 'full')
 assert EXPERIMENT and all(c.isalnum() or c in '-_' for c in EXPERIMENT)
+
+# 실행 모드에서 데이터 규모·학습 횟수·seed를 함께 선택하고, 같은 실험 이름의 결과를 한 경로에 모은다.
 MODE = 'pretrained' if ACTION == 'pretrained' else TRAIN_MODE
 settings = {
     'pretrained': dict(counts=[10000,1000,1000], epochs=30, seeds=[42,43,44], batch=64, warmup=3),
@@ -181,6 +185,7 @@ print('선택한 실행:', 'A6000 가중치 평가 (학습 생략)' if ACTION ==
 print('데이터 경로:', DATA)
 print('결과 경로:', OUT)
 
+# 직접 학습 데이터는 생성 설정을 기준으로 재사용한다. 새 데이터만 합성하고 기존 데이터는 다시 검증한다.
 def prepare_training_data(root, counts, natural_manifest=None):
     root = Path(root)
     if (root/'manifest.jsonl').exists():
@@ -211,6 +216,7 @@ def require_ready(previous_step, *paths):
                            f'ACTION={ACTION}, MODE={MODE}. 없는 파일: {missing}. '
                            '앞선 셀에서 가장 처음 발생한 오류를 해결한 뒤 다시 실행하세요.')
 
+# 표본×방법 조합의 완전성과 지표를 확인한 뒤, 뒤쪽 보고서 셀들이 공유할 평가 표를 읽는다.
 def read_test_results():
     require_ready('7. 최종 테스트 평가', OUT/'test/per_sample.csv')
     frame = pd.read_csv(OUT/'test/per_sample.csv')
@@ -225,6 +231,7 @@ def read_test_results():
     assert (frame.outside_max == 0).all(), '마스크 밖 픽셀 변경'
     return frame, frame.groupby('method')[metrics].mean(), metrics
 
+# 현재 실험·가중치·코드의 해시로 평가 결과를 연결해 집계와 그림이 같은 실행을 설명하도록 한다.
 def completed_test_results():
     require_ready('7. 최종 테스트 평가', DATA/'manifest.jsonl', OUT/'evaluation_complete.json')
     state = json.loads((OUT/'evaluation_complete.json').read_text())
@@ -245,6 +252,8 @@ bundle_hash = (ROOT / 'artifacts/a6000_pretrained_test.sha256').read_text().spli
 code("""require_ready('3. 실험 설정')
 if ACTION == 'pretrained':
     from text_removal.pretrained import download_bundle, load_bundle
+
+    # 가중치·로그·테스트 데이터 패키지를 내려받고, 동일한 평가 입력을 재현할 수 있도록 파일을 확인한다.
     bundle_path = download_bundle(BUNDLE_URL, BUNDLE_PATH, EXPECTED_BUNDLE_SHA256)
     bundle_info = load_bundle(bundle_path, BUNDLE_ROOT, EXPECTED_BUNDLE_SHA256)
     print('가중치 검증:', len(bundle_info['checkpoints']), '개 / 테스트:', bundle_info['test_samples'], '장')
@@ -259,6 +268,7 @@ md(
 )
 code('''require_ready('3. 실험 설정')
 if ACTION == 'train':
+    # 직접 학습에서는 배경 수집 → 한·영 합성 → 데이터 검증 → Telea 캐시 순서로 준비한다.
     if MODE != 'smoke':
         command(sys.executable, 'scripts/fetch_coco.py', '--count', 5000 if MODE == 'full' else 560)
     if MODE == 'full':
@@ -336,6 +346,8 @@ if ACTION == 'train':
                        amp=DEVICE == 'cuda', train_limit=None, val_limit=None, train_probe=256,
                        condition=condition, workers=0, packed=MODE == 'full', label=name)
             state = folder / 'status.json'
+
+            # 완료된 모델은 읽어오고, 중단된 모델은 마지막 epoch부터 이어서 학습한다.
             if (folder / 'config.json').exists():
                 previous = json.loads((folder / 'config.json').read_text())
                 for key in ('data', 'out'):
@@ -350,6 +362,7 @@ if ACTION == 'train':
                 run(cfg)
             assert (folder / 'best.pt').exists()
             checkpoints.append(str(folder / 'best.pt'))
+
     # 같은 seed에서 초기 생성기 가중치가 같은지 검증
     for seed in settings['seeds']:
         envs = [json.loads((run_folder(c, seed) / 'environment.json').read_text()) for c in ['l1','gan']]
@@ -369,6 +382,7 @@ code('''require_ready('가중치 선택 또는 두 조건 학습', DATA/'manifes
 checkpoints = [str(run_folder(c,s)/'best.pt') for s in settings['seeds'] for c in ['l1','gan']]
 require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
+
 # 학습·검증 오차와 목적함수의 변화
 fig, axes = plt.subplots(2, 2, figsize=(13, 9))
 selected_rows = []
@@ -400,6 +414,8 @@ selected_models = pd.DataFrame(selected_rows)
 display(selected_models)
 selected_models.to_csv(OUT / 'selected_models.csv', index=False)
 print(f'모델 선택 완료 · {len(selected_models)}개 · validation MAE 기준')
+
+# validation으로 선택한 체크포인트와 데이터 해시를 고정해 테스트에서 평가한 모델을 기록한다.
 frozen = dict(checkpoints={p:sha(p) for p in checkpoints}, manifest_sha256=sha(DATA/'manifest.jsonl'),
               selection='minimum validation masked MAE', test_used_for_selection=False, training_origin='A6000' if ACTION=='pretrained' else 'current runtime')
 fpath = OUT / 'frozen_selection.json'
@@ -428,9 +444,12 @@ require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 frozen = json.loads((OUT/'frozen_selection.json').read_text())
 assert frozen['manifest_sha256'] == sha(DATA/'manifest.jsonl'), '모델 선택 후 데이터가 변경되었습니다.'
 assert {str((WORK/p).resolve()):h for p,h in frozen['checkpoints'].items()} == {p:sha(p) for p in checkpoints}, '모델 선택 후 가중치가 변경되었습니다.'
+
 # 평가 산출물 초기화
 for name in ['evaluation_complete.json','condition_summary.csv','detail_comparison.png','failures_l1.csv','failures_gan.csv','method_means.csv']:
     (OUT/name).unlink(missing_ok=True)
+
+# 모든 체크포인트와 Telea를 같은 테스트 분할에서 평가하고, 이후 표와 그림은 이 결과 파일에서 생성한다.
 evaluate(str(DATA), checkpoints, str(OUT/'test'), device=DEVICE, split='test', with_lpips=True)
 df, table, metric_names = read_test_results()
 evaluation_state = dict(experiment=record, manifest_sha256=sha(DATA/'manifest.jsonl'),
@@ -453,14 +472,20 @@ baseline = df[df.method == 'telea'].set_index('id')
 summary_rows = []
 for condition in ['l1','gan']:
     names = [f'refiner_{condition}_seed{s}' for s in settings['seeds']]
+
+    # 각 seed의 테스트 평균을 조건별로 집계한다. seed 표준편차는 반복 학습 사이의 변동을 나타낸다.
     means = table.loc[names]
     item = dict(condition=condition, seeds=len(names))
     for metric in metric_names:
         item[metric] = means[metric].mean()
         item[metric+'_seed_std'] = means[metric].std(ddof=1) if len(names)>1 else None
     item['mae_improvement_percent'] = 100*(1-item['masked_mae']/table.loc['telea','masked_mae'])
+
+    # 먼저 seed별 오차를 이미지 단위로 평균낸 뒤 Telea와의 차이를 구한다.
     per_id = df[df.method.isin(names)].groupby('id').masked_mae.mean()
     differences = (per_id - baseline.masked_mae).to_frame('delta').join(baseline.background_id)
+
+    # 같은 배경의 한·영 이미지를 한 묶음으로 재표집해 두 표본의 상관을 유지한 95% 구간을 구한다.
     values = differences.groupby('background_id').delta.mean().to_numpy()
     rng = np.random.default_rng(2026)
     draws = values[rng.integers(0,len(values),size=(5000,len(values)))].mean(axis=1)
@@ -509,6 +534,8 @@ fig.savefig(OUT / 'improvement_distribution.png')
 plt.show()
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+
+# 대각선 아래의 점은 Telea보다 오차가 줄어든 이미지다. 축 범위를 같게 두어 개선 방향을 읽는다.
 for ax, condition in zip(axes, ['l1', 'gan']):
     names = [f'refiner_{condition}_seed{s}' for s in settings['seeds']]
     errors = df[df.method.isin(names)].groupby('id').masked_mae.mean().reindex(baseline.index)
@@ -529,6 +556,7 @@ md(
 code('''df, table, metric_names = completed_test_results()
 baseline = df[df.method == 'telea'].set_index('id')
 display(DisplayImage(filename=str(OUT/'test/comparison.jpg'), width=1400))
+
 # 실제 출력으로 확대 비교: 첫 seed, 첫 테스트 샘플
 from PIL import Image
 from text_removal.dataset import TextDataset
@@ -556,6 +584,8 @@ for ax,(name,arr) in zip(axes,images.items()):
 fig.tight_layout(); fig.savefig(OUT/'detail_comparison.png'); plt.show()
 for condition in ['l1','gan']:
     names = [f'refiner_{condition}_seed{s}' for s in settings['seeds']]
+
+    # 이미지별 seed 평균 오차를 Telea와 비교하고, 증가량이 큰 순서로 실패 사례를 정렬한다.
     error = df[df.method.isin(names)].groupby('id').masked_mae.mean()
     failures = baseline[['language','background','mask_ratio','masked_mae']].rename(columns={'masked_mae':'telea_mae'})
     failures = failures.assign(model_mae=error, delta=error-baseline.masked_mae).sort_values('delta',ascending=False)
@@ -570,6 +600,8 @@ L1·경계 손실은 픽셀과 경계 오차를 줄이는 방향으로, 적대�
 실험 범위는 정확한 합성 마스크가 주어진 단문 제거와 공유 폰트의 한·영 데이터이다. 자연 촬영 문자에 대한 적용에서는 마스크 검출, 폰트와 배경 분포의 차이를 추가로 고려해야 한다.'''
 )
 code('''df, table, metric_names = completed_test_results()
+
+# 현재 실행의 집계값을 문장으로 변환해 개선율·신뢰구간·조건별 순위를 보고서에 기록한다.
 report_summary = pd.read_csv(OUT / 'condition_summary.csv')
 paragraphs = [f"이번 실행: 테스트 이미지 {df['id'].nunique():,}장, 학습 seed {len(settings['seeds'])}개를 평가했다."]
 for _, row in report_summary.iterrows():
@@ -595,6 +627,8 @@ md(
 code('''df, table, metric_names = completed_test_results()
 require_ready('8. 조건별 집계와 9. 생성 예시', OUT/'condition_summary.csv', OUT/'detail_comparison.png',
               OUT/'failures_l1.csv', OUT/'failures_gan.csv')
+
+# 결과를 만든 설정·장치·소스 버전을 함께 기록해 표와 그림의 실행 출처를 남긴다.
 provenance = dict(platform=sys.platform, python=sys.version, torch=torch.__version__,
                   device=torch.cuda.get_device_name(0) if DEVICE=='cuda' else 'cpu',
                   manifest_sha256=sha(DATA/'manifest.jsonl'), experiment=record,
@@ -606,6 +640,8 @@ from importlib.metadata import distributions
 (OUT/'installed-packages.txt').write_text(chr(10).join(sorted(
     f"{d.metadata['Name']}=={d.version}" for d in distributions() if d.metadata['Name'])))
 archive = WORK / f'colab_{MODE}_{EXPERIMENT}_results.zip'
+
+# 학습 기록·가중치·평가 산출물·소스를 묶고, 원본 데이터 대신 manifest와 출처 목록을 포함한다.
 with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
     for folder in [OUT,RUNS,WORK/'src',WORK/'scripts']:
         for path in folder.rglob('*'):

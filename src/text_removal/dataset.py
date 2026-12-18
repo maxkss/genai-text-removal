@@ -21,6 +21,8 @@ class TextDataset(Dataset):
             self.records = self.records[:limit]
         if not self.records:
             raise ValueError('Empty dataset')
+
+        # full 학습에서는 같은 표본 순서의 메모리맵 배열을 사용해 매 epoch의 PNG 디코딩을 줄인다.
         if packed:
             from .data import sha
 
@@ -38,6 +40,8 @@ class TextDataset(Dataset):
 
     def __getitem__(self, i):
         r = self.records[i]
+
+        # 패킹 배열의 채널을 원본 RGB·정답 RGB·마스크·Telea RGB로 나누고 [0, 1] 텐서로 변환한다.
         if self.packed is not None:
             a = torch.from_numpy(self.packed[i].copy()).float() / 255
             s, t, m = a[:3], a[3:6], a[6:7]
@@ -56,6 +60,8 @@ class TextDataset(Dataset):
             .float()
             / 255
         )
+
+        # 입력 방식에 따라 마스크를 0으로 채우거나 Telea 캐시를 사용하고, 마스크를 네 번째 채널로 붙인다.
         filled = s * (1 - m)
         if self.input_mode == 'telea':
             filled = (

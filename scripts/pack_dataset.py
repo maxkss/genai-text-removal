@@ -11,6 +11,8 @@ from text_removal.data import sha
 
 def read(task):
     root, r = task
+
+    # 학습에 필요한 네 종류의 이미지를 10채널 uint8 배열로 결합해 디스크 사용량을 줄인다.
     images = [
         np.array(Image.open(root / r[k]).convert('RGB')).transpose(2, 0, 1)
         for k in ['source', 'target']
@@ -36,6 +38,8 @@ def main():
         'channels': ['source:0-3', 'target:3-6', 'mask:6-7', 'telea:7-10'],
         'splits': {},
     }
+
+    # 분할별 메모리맵 파일에 manifest 순서대로 기록하고, 표본 ID 목록으로 읽기 순서를 연결한다.
     for split in ['train', 'val', 'test']:
         subset = [r for r in rows if r['split'] == split]
         dst = folder / f'{split}.npy'
@@ -46,7 +50,7 @@ def main():
             shape=(len(subset), 10, 256, 256),
         )
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            # Limit queued decoded images to keep full-mode memory bounded.
+            # 32장씩 디코딩해 대기 중인 이미지가 메모리에 한꺼번에 쌓이지 않도록 한다.
             for start in range(0, len(subset), 32):
                 tasks = [(root, r) for r in subset[start : start + 32]]
                 for offset, data in enumerate(pool.map(read, tasks)):
