@@ -26,7 +26,7 @@ md('''# 한·영 문자 제거와 배경 복원: 두 학습 조건 비교
 code('''from pathlib import Path
 import os, sys, json, subprocess, hashlib, zipfile
 
-NOTEBOOK_VERSION = '2026-12-18.2'
+NOTEBOOK_VERSION = '2026-12-18.3'
 print('Notebook version:', NOTEBOOK_VERSION)
 WORK = Path('/content/genai_text_removal').resolve()
 WORK.mkdir(parents=True, exist_ok=True)
@@ -63,6 +63,12 @@ Noto CJK 폰트를 설치하고 프로젝트 의존성을 설치합니다. PyTor
 code('''command('apt-get', 'update', '-qq')
 command('apt-get', 'install', '-y', '-qq', 'fonts-noto-cjk')
 command(sys.executable, '-m', 'pip', 'install', '-q', '-e', '.', 'torchvision', 'pandas')
+# 이전 실행에서 import한 프로젝트 모듈도 새 소스로 다시 불러옵니다.
+import importlib
+for module_name in list(sys.modules):
+    if module_name == 'text_removal' or module_name.startswith('text_removal.'):
+        del sys.modules[module_name]
+importlib.invalidate_caches()
 import torch
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
 print('Device:', torch.cuda.get_device_name(0) if DEVICE == 'cuda' else 'CPU', 'torch:', torch.__version__)
@@ -104,7 +110,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 if ACTION == 'train': RUNS.mkdir(parents=True, exist_ok=True)
 def run_folder(condition, seed):
     return RUNS / (f'full_{condition}_{seed}' if ACTION == 'pretrained' else f'refiner_{condition}_seed{seed}')
-record = dict(action=ACTION, mode=MODE, experiment=EXPERIMENT, **settings)
+record = json.loads(json.dumps(dict(action=ACTION, mode=MODE, experiment=EXPERIMENT, **settings)))
 record_path = OUT / 'experiment.json'
 if record_path.exists():
     assert json.loads(record_path.read_text()) == record, '설정 변경 시 새 EXPERIMENT 사용'
@@ -123,25 +129,60 @@ def prepare_training_data(root, counts, natural_manifest=None):
             raise RuntimeError(f'기존 데이터 설정이 다릅니다: {root}. 별도 경로를 사용하세요.')
         print('기존 데이터 검증 후 재사용:', root)
         return validate(root)
-    return prepare(root, tuple(counts), natural_manifest=natural_manifest)
+    previous_cwd = Path.cwd()
+    try:
+        os.chdir(WORK)  # COCO 출처 목록의 프로젝트 상대 경로를 해석합니다.
+        return prepare(root, tuple(counts), natural_manifest=natural_manifest)
+    finally:
+        os.chdir(previous_cwd)
 
 def require_ready(previous_step, *paths):
     expected_mode = 'pretrained' if ACTION == 'pretrained' else TRAIN_MODE
     expected_data = BUNDLE_ROOT/'data/full' if ACTION == 'pretrained' else WORK/'data'/TRAIN_MODE
-    if MODE != expected_mode or DATA != expected_data or record['action'] != ACTION:
+    expected_out = WORK/'results'/f'colab_{expected_mode}_{EXPERIMENT}'
+    expected_runs = BUNDLE_ROOT/'runs' if ACTION == 'pretrained' else WORK/'runs'/f'colab_{expected_mode}_{EXPERIMENT}'
+    current_record = dict(action=ACTION, mode=MODE, experiment=EXPERIMENT, **settings)
+    if MODE != expected_mode or DATA != expected_data or OUT != expected_out or RUNS != expected_runs or record != current_record:
         raise RuntimeError('실행 설정이 서로 다릅니다. 3. 실험 설정 셀 전체를 다시 실행한 뒤 순서대로 진행하세요.')
     missing = [str(path) for path in paths if not Path(path).is_file()]
     if missing:
         raise RuntimeError(f'{previous_step} 단계를 먼저 정상 완료해야 합니다. '
                            f'ACTION={ACTION}, MODE={MODE}. 없는 파일: {missing}. '
                            '앞선 셀에서 가장 처음 발생한 오류를 해결한 뒤 다시 실행하세요.')
+
+def read_test_results():
+    require_ready('7. 최종 테스트 평가', OUT/'test/per_sample.csv')
+    frame = pd.read_csv(OUT/'test/per_sample.csv')
+    metrics = ['masked_mae','masked_psnr','ssim','roi_lpips','boundary_mae']
+    methods = {'telea'} | {f'refiner_{c}_seed{s}' for s in settings['seeds'] for c in ['l1','gan']}
+    test_ids = {r['id'] for r in map(json.loads, (DATA/'manifest.jsonl').read_text().splitlines()) if r['split']=='test'}
+    assert len(test_ids) == settings['counts'][2], '테스트 데이터 개수 불일치'
+    assert set(frame.method) == methods, '평가 방법 누락 또는 이전 결과 혼입'
+    assert not frame.duplicated(['id','method']).any(), '중복 평가 결과'
+    assert all(set(g.id) == test_ids for _,g in frame.groupby('method')), '테스트 샘플 누락'
+    assert np.isfinite(frame[metrics].to_numpy()).all(), '유효하지 않은 평가 지표'
+    assert (frame.outside_max == 0).all(), '마스크 밖 픽셀 변경'
+    return frame, frame.groupby('method')[metrics].mean(), metrics
+
+def completed_test_results():
+    require_ready('7. 최종 테스트 평가', DATA/'manifest.jsonl', OUT/'evaluation_complete.json')
+    state = json.loads((OUT/'evaluation_complete.json').read_text())
+    expected_checkpoints = {str(run_folder(c,s)/'best.pt') for s in settings['seeds'] for c in ['l1','gan']}
+    if state['experiment'] != record or state['manifest_sha256'] != sha(DATA/'manifest.jsonl') or set(state['checkpoints']) != expected_checkpoints:
+        raise RuntimeError('현재 설정과 평가 결과가 다릅니다. 6번과 7번 셀을 다시 실행하세요.')
+    files = {**state['checkpoints'], **{str(WORK/p):h for p,h in state['source_sha256'].items()},
+             **{str(OUT/p):h for p,h in state['artifacts'].items()}}
+    if any(not Path(p).is_file() or sha(p) != h for p,h in files.items()):
+        raise RuntimeError('평가 이후 코드·가중치·결과 파일이 변경되었습니다. 7번 셀을 다시 실행하세요.')
+    return read_test_results()
 ''')
 md('''### A6000 가중치 패키지 불러오기 (기본 모드)
 `BUNDLE_URL`의 공개 GitHub Release에서 패키지를 자동 다운로드합니다. 기존 `BUNDLE_PATH` 파일의 SHA256이 맞으면 다시 다운로드하지 않습니다. 다운로드 중단이나 해시 불일치 시 불완전한 파일을 사용하지 않습니다. 기존 6개 체크포인트를 수정하지 않고 사용합니다.
 
 가중치와 연결된 **원래 manifest의 해시**를 유지하며 테스트 이미지 1,000장만 포함합니다. 학습 데이터가 없는 평가 전용 패키지이므로 이 폴더에서 재학습하지 않습니다. ZIP 해시, 각 파일 해시, 체크포인트 출처와 테스트 파일 목록을 검증한 뒤 사용합니다. 새로 합성한 데이터로 기존 테스트 결과를 대체하지 않습니다.''')
 bundle_hash = (ROOT/'artifacts/a6000_pretrained_test.sha256').read_text().split()[0]
-code("""if ACTION == 'pretrained':
+code("""require_ready('3. 실험 설정')
+if ACTION == 'pretrained':
     from text_removal.pretrained import download_bundle, load_bundle
     bundle_path = download_bundle(BUNDLE_URL, BUNDLE_PATH, EXPECTED_BUNDLE_SHA256)
     bundle_info = load_bundle(bundle_path, BUNDLE_ROOT, EXPECTED_BUNDLE_SHA256)
@@ -152,7 +193,8 @@ else:
 md('''## 4. 직접 학습 모드의 데이터 생성·검증과 Telea 캐시
 `pretrained`에서는 이 준비 과정을 건너뜁니다. 테스트 평가 시 Telea 기준선은 현재 런타임에서 계산합니다.
 한 배경에 한·영 이미지 한 쌍을 만듭니다. 마스크 면적을 맞출 수 없는 배치는 양쪽 문자 배치를 함께 다시 추출하며, 면적 차이 제한(2.5%p)은 유지합니다. 이미 생성에 성공한 데이터는 재검증 후 재사용하고, manifest 생성 전에 실패했다면 같은 셀을 다시 실행해 생성을 완료할 수 있습니다. 원본 배경과 문장을 분할하고, 이진 마스크·마스크 밖 원본 일치·파일 해시를 검사합니다. 기본 pilot은 서버의 파일럿 생성 절차입니다. full은 기존 파일럿 분할을 보존하면서 근접 중복을 검사해 확장합니다. 자연 이미지에 원래 있던 문자는 제거 대상이 아닙니다.''')
-code('''if ACTION == 'train':
+code('''require_ready('3. 실험 설정')
+if ACTION == 'train':
     if MODE != 'smoke':
         command(sys.executable, 'scripts/fetch_coco.py', '--count', 5000 if MODE == 'full' else 560)
     if MODE == 'full':
@@ -219,6 +261,8 @@ md('''## 6. 학습 곡선과 검증 기준 모델 선택
 train 곡선은 고정 최대 256장의 진단 표본입니다. 모든 학습 이미지가 최적화에 사용됩니다. 선택한 체크포인트 해시를 test 평가 전에 고정합니다.''')
 code('''require_ready('가중치 선택 또는 두 조건 학습', DATA/'manifest.jsonl',
               *[run_folder(c,s)/'metrics.jsonl' for s in settings['seeds'] for c in ['l1','gan']])
+checkpoints = [str(run_folder(c,s)/'best.pt') for s in settings['seeds'] for c in ['l1','gan']]
+require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
 fig, axes = plt.subplots(1,2, figsize=(12,4))
 for ax, condition in zip(axes, ['l1','gan']):
@@ -239,20 +283,29 @@ fpath.write_text(json.dumps(frozen, indent=2))
 ''')
 md('''## 7. 최종 테스트 평가
 기준선과 모든 모델을 같은 테스트 이미지에서 평가합니다. MAE↓, PSNR↑, LPIPS↓. 전체 SSIM은 마스크 밖 원본 복사의 영향을 받으므로 보조 지표입니다. LPIPS는 텍스트 합집합 bbox + 16px 여백을 128×128로 맞춘 AlexNet v0.1입니다. 첫 실행에는 가중치를 내려받습니다.''')
-code('''require_ready('가중치 선택 또는 두 조건 학습', DATA/'manifest.jsonl', *checkpoints)
+code('''require_ready('6. 학습 곡선과 검증 기준 모델 선택', DATA/'manifest.jsonl', OUT/'frozen_selection.json')
+checkpoints = [str(run_folder(c,s)/'best.pt') for s in settings['seeds'] for c in ['l1','gan']]
+require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
+frozen = json.loads((OUT/'frozen_selection.json').read_text())
+assert frozen['manifest_sha256'] == sha(DATA/'manifest.jsonl'), '모델 선택 후 데이터가 변경되었습니다.'
+assert {str((WORK/p).resolve()):h for p,h in frozen['checkpoints'].items()} == {p:sha(p) for p in checkpoints}, '모델 선택 후 가중치가 변경되었습니다.'
+# 실패한 재평가 뒤 이전 파일을 성공한 현재 결과로 내보내지 않습니다.
+for name in ['evaluation_complete.json','condition_summary.csv','detail_comparison.png','failures_l1.csv','failures_gan.csv','method_means.csv']:
+    (OUT/name).unlink(missing_ok=True)
 evaluate(str(DATA), checkpoints, str(OUT/'test'), device=DEVICE, split='test', with_lpips=True)
-df = pd.read_csv(OUT / 'test/per_sample.csv')
-metric_names = ['masked_mae','masked_psnr','ssim','roi_lpips','boundary_mae']
-assert len(df) == settings['counts'][2] * (1 + len(checkpoints))
-assert np.isfinite(df[metric_names].to_numpy()).all()
-assert (df.outside_max == 0).all()
-table = df.groupby('method')[metric_names].mean()
+df, table, metric_names = read_test_results()
+evaluation_state = dict(experiment=record, manifest_sha256=sha(DATA/'manifest.jsonl'),
+                        checkpoints={p:sha(p) for p in checkpoints},
+                        source_sha256={str(p.relative_to(WORK)):sha(p) for p in (WORK/'src').rglob('*.py')},
+                        artifacts={name:sha(OUT/name) for name in ['test/per_sample.csv','test/summary.json','test/comparison.jpg']})
+(OUT/'evaluation_complete.json').write_text(json.dumps(evaluation_state,indent=2))
 display(table)
 table.to_csv(OUT / 'method_means.csv')
 ''')
 md('''## 8. 조건별 평균·시드 변동·개선 신뢰구간
 시드별 지표의 평균이며 예측 앙상블이 아닙니다. 단일 시드에서는 seed 표준편차를 추정할 수 없습니다. bootstrap은 같은 배경의 한·영 이미지를 함께 재표집하며 시드 평균을 고정합니다. 새 학습 seed 전체의 불확실성을 나타내지 않습니다.''')
-code('''baseline = df[df.method == 'telea'].set_index('id')
+code('''df, table, metric_names = completed_test_results()
+baseline = df[df.method == 'telea'].set_index('id')
 summary_rows = []
 for condition in ['l1','gan']:
     names = [f'refiner_{condition}_seed{s}' for s in settings['seeds']]
@@ -277,7 +330,9 @@ display(df.groupby(['method','background'])[metric_names].mean())
 ''')
 md('''## 9. 생성 예시와 실패 사례
 전체 비교 이미지와 마스크 영역 확대 이미지를 함께 확인합니다. 예시는 테스트 순서상 첫 이미지이며 유리한 결과만 선별한 것이 아닙니다. 실패 사례는 모든 시드의 샘플별 MAE 평균이 Telea보다 더 커진 순서입니다.''')
-code('''display(DisplayImage(filename=str(OUT/'test/comparison.jpg'), width=1400))
+code('''df, table, metric_names = completed_test_results()
+baseline = df[df.method == 'telea'].set_index('id')
+display(DisplayImage(filename=str(OUT/'test/comparison.jpg'), width=1400))
 # 실제 출력으로 확대 비교: 첫 seed, 첫 테스트 샘플
 from PIL import Image
 from text_removal.dataset import TextDataset
@@ -327,8 +382,9 @@ OCR·번역·실제 촬영 환경은 검증하지 않았습니다. 이 모델은
 md('''## 11. 재현 정보·결과 저장
 이 셀은 7번 평가 셀이 성공한 뒤 실행합니다. 앞선 셀에 오류가 있으면 가장 처음 발생한 오류부터 해결하세요. 가중치 모드에서는 `data/pilot`을 사용하지 않습니다.
 설정, 코드 해시, 패키지 버전, 학습 로그, 체크포인트, 평가 결과를 ZIP으로 저장합니다. 원본 데이터는 크기와 개별 이미지 이용 조건을 고려해 ZIP에 포함하지 않고 manifest와 출처 목록을 보존합니다. ZIP은 결과 보관용이며, 재개하려면 같은 데이터도 준비해야 합니다. 노트북 자체는 Colab의 `파일 → 다운로드 → .ipynb 다운로드`로 **실행 출력이 포함된 버전**을 별도로 저장하세요.''')
-code('''require_ready('7. 최종 테스트 평가', OUT/'test/summary.json', OUT/'test/per_sample.csv',
-              OUT/'test/comparison.jpg', DATA/'manifest.jsonl')
+code('''df, table, metric_names = completed_test_results()
+require_ready('8. 조건별 집계와 9. 생성 예시', OUT/'condition_summary.csv', OUT/'detail_comparison.png',
+              OUT/'failures_l1.csv', OUT/'failures_gan.csv')
 provenance = dict(platform=sys.platform, python=sys.version, torch=torch.__version__,
                   device=torch.cuda.get_device_name(0) if DEVICE=='cuda' else 'cpu',
                   manifest_sha256=sha(DATA/'manifest.jsonl'), experiment=record,

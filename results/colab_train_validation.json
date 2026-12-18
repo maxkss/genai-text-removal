@@ -2,9 +2,48 @@
   "mode": "train",
   "device": "cpu",
   "colab_execution": false,
-  "work": "/tmp/colab-train-y4wi09tp",
-  "rows": 48,
   "passed": true,
-  "seconds": 48.740059457719326,
-  "notebook_sha256": "18f7bd8a584ee2c3ac9450ca14c2e4bd6f9fede4e2316295e1ef1b48ae773d94"
+  "work": "/tmp/colab-audit-train-wzthpnxg",
+  "rows": 48,
+  "seconds": 70.89722442347556,
+  "notebook_sha256": "f48fa49ebe56c059f0ff7878a25203a534d062a8815c30badde77c0aa691b8b0",
+  "executed_cells": [
+    "cell-001",
+    "cell-003",
+    "cell-004",
+    "cell-005",
+    "cell-006",
+    "cell-007",
+    "cell-008",
+    "cell-009",
+    "cell-010",
+    "cell-011",
+    "cell-012",
+    "cell-013",
+    "cell-014",
+    "cell-016",
+    "cell-018",
+    "cell-020",
+    "cell-022",
+    "cell-024",
+    "cell-026",
+    "cell-028",
+    "cell-030",
+    "cell-032",
+    "cell-035"
+  ],
+  "exclusions": [
+    "apt/pip installation",
+    "Colab UI",
+    "GPU",
+    "pilot/full training"
+  ],
+  "checks": [
+    "embedded sources equal repository",
+    "all code cells executed with IPython",
+    "completed training rerun",
+    "independent summary/image/export cells",
+    "changed settings rejected",
+    "incomplete evaluation rejected"
+  ]
 }

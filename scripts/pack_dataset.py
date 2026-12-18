@@ -18,13 +18,18 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument('root'); a=p.parse_args(); root=Path(a.root)
     rows=[json.loads(x) for x in (root/'manifest.jsonl').read_text().splitlines()]
     folder=root/'packed'; folder.mkdir(exist_ok=True)
+    (folder/'index.json').unlink(missing_ok=True)
     info={'manifest_sha256':sha(root/'manifest.jsonl'),'channels':['source:0-3','target:3-6','mask:6-7','telea:7-10'],'splits':{}}
     for split in ['train','val','test']:
         subset=[r for r in rows if r['split']==split]
         dst=folder/f'{split}.npy'
         arr=np.lib.format.open_memmap(str(dst)+'.tmp',mode='w+',dtype='uint8',shape=(len(subset),10,256,256))
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            for i,data in enumerate(pool.map(read,[(root,r) for r in subset])): arr[i]=data
+            # Limit queued decoded images to keep full-mode memory bounded.
+            for start in range(0, len(subset), 32):
+                tasks = [(root,r) for r in subset[start:start+32]]
+                for offset,data in enumerate(pool.map(read,tasks)):
+                    arr[start+offset]=data
         arr.flush(); del arr; Path(str(dst)+'.tmp').replace(dst)
         info['splits'][split]={'n':len(subset),'ids':[r['id'] for r in subset]}
         print('Packed',split,len(subset),flush=True)
