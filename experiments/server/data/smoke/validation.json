@@ -1,0 +1,32 @@
+{
+  "samples": 128,
+  "backgrounds": 64,
+  "integrity": "passed",
+  "manifest_sha256": "0c95b9158ccec8aade64b6e73678a0019e90f66cf426dd468dcbf061e35b39e7",
+  "groups": {
+    "train/ko": {
+      "n": 32,
+      "mask_mean": 0.07357025146484375
+    },
+    "train/en": {
+      "n": 32,
+      "mask_mean": 0.0730438232421875
+    },
+    "val/ko": {
+      "n": 16,
+      "mask_mean": 0.06523990631103516
+    },
+    "val/en": {
+      "n": 16,
+      "mask_mean": 0.07115745544433594
+    },
+    "test/ko": {
+      "n": 16,
+      "mask_mean": 0.07992362976074219
+    },
+    "test/en": {
+      "n": 16,
+      "mask_mean": 0.07394886016845703
+    }
+  }
+}

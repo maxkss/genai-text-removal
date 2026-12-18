@@ -1,0 +1,16 @@
+{
+  "data": "data/pilot",
+  "device": "cuda",
+  "seed": 42,
+  "base": 32,
+  "cap": 256,
+  "batch": 16,
+  "epochs": 5,
+  "lr": 0.0002,
+  "adv_weight": 0.01,
+  "amp": true,
+  "train_limit": 1000,
+  "val_limit": 200,
+  "condition": "l1",
+  "out": "runs/pilot_l1"
+}

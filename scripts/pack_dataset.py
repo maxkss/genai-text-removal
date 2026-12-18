@@ -1,0 +1,33 @@
+"""Memory-mappable uint8 arrays avoid repeated PNG decoding during full training."""
+import argparse,concurrent.futures,json
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from text_removal.data import sha
+
+
+def read(task):
+    root,r=task
+    images=[np.array(Image.open(root/r[k]).convert('RGB')).transpose(2,0,1) for k in ['source','target']]
+    m=np.array(Image.open(root/r['mask']))[None]
+    telea=np.array(Image.open(root/'telea'/f"{r['id']}.png").convert('RGB')).transpose(2,0,1)
+    return np.concatenate([*images,m,telea],axis=0)
+
+
+def main():
+    p=argparse.ArgumentParser(); p.add_argument('root'); a=p.parse_args(); root=Path(a.root)
+    rows=[json.loads(x) for x in (root/'manifest.jsonl').read_text().splitlines()]
+    folder=root/'packed'; folder.mkdir(exist_ok=True)
+    info={'manifest_sha256':sha(root/'manifest.jsonl'),'channels':['source:0-3','target:3-6','mask:6-7','telea:7-10'],'splits':{}}
+    for split in ['train','val','test']:
+        subset=[r for r in rows if r['split']==split]
+        dst=folder/f'{split}.npy'
+        arr=np.lib.format.open_memmap(str(dst)+'.tmp',mode='w+',dtype='uint8',shape=(len(subset),10,256,256))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            for i,data in enumerate(pool.map(read,[(root,r) for r in subset])): arr[i]=data
+        arr.flush(); del arr; Path(str(dst)+'.tmp').replace(dst)
+        info['splits'][split]={'n':len(subset),'ids':[r['id'] for r in subset]}
+        print('Packed',split,len(subset),flush=True)
+    (folder/'index.json').write_text(json.dumps(info))
+
+if __name__=='__main__': main()

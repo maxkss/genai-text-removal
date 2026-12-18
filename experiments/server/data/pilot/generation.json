@@ -1,0 +1,11 @@
+{
+  "seed": 42,
+  "counts": [
+    1000,
+    200,
+    200
+  ],
+  "natural_fraction": 0.8,
+  "scope": "pilot",
+  "generator": "v1"
+}

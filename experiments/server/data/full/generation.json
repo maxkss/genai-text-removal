@@ -1,0 +1,14 @@
+{
+  "seed": 42,
+  "counts": [
+    10000,
+    1000,
+    1000
+  ],
+  "natural_fraction": 0.8,
+  "scope": "full",
+  "generator": "v2",
+  "preserved_manifest_sha256": "177a6dbd34b5e9e28aac9c5bf1fe18dbbb059115586d2387a101fa1ead4809d8",
+  "rejected_near_duplicates": 0,
+  "perceptual_threshold": 6
+}

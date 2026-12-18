@@ -1,0 +1,32 @@
+{
+  "python": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "platform": "Linux-6.8.0-138-generic-x86_64-with-glibc2.35",
+  "torch": "2.9.1+cu128",
+  "torch_cuda": "12.8",
+  "dataset_sha256": "231f1f1a8974f9003ace259455e8ac325d28d123d8eff63cc19fca26c3e989d9",
+  "source_sha256": {
+    "src/text_removal/__init__.py": "e5586c9fe0001d2e3f4afc5d782c84e89402d2863be0504647727dbbdeb06a77",
+    "src/text_removal/models.py": "23a657e9b85aa8a944ee993dd08c92672be2efd535a9488dfb53a4b79f389590",
+    "src/text_removal/dataset.py": "4d074c46e9cdbef186ed61773bd1c955c7ff4a55095c2029cce791d0c6f5e34c",
+    "src/text_removal/evaluate.py": "3d9dc53fa37d9cf3757e79b8e56a5df7c8032ba232fd6247afe3bdd404e385ce",
+    "src/text_removal/data.py": "98ca85379fae64c48c153f91663d48c79209227af5632a427a426a5ac72d9495",
+    "src/text_removal/train.py": "b0482d6aed75a109c6ed1412057abffa80199c7b8f6f644d155c1e4509d89d80",
+    "scripts/fetch_coco.py": "4bbd45fb04e2f21ba53351aa92b346f9bbc2257eb514b42a6e246cf7a468d719",
+    "scripts/status.py": "8459d40478aecd78fd93c8a6ca2b34b55846d466da96830ac62cf2b9a1ec99ac",
+    "scripts/audit_near_duplicates.py": "d5cd6d8fdb9818f8880209dc764c1265cba4513d5bb8333295ee44c2ef0afca0",
+    "scripts/summarize_validation.py": "ae9b6207f82555b5f8b24aa6be7d6bdaf7d305bb41b7352050b08c85e1b8bc81",
+    "scripts/cache_telea.py": "ada890d1a24f116125fb2bed4ddfe6f16215dc22c25d29ecaa40f54022cdb340",
+    "scripts/report_full.py": "ca42a47447324735a3eef36033e8432f15ec690c4a8112fbb6505782f6d8e081",
+    "scripts/run_full.py": "192f98c0989b311064456e02559b5279450c66c0fa489af7bd08f1fef8fe6569",
+    "scripts/pack_dataset.py": "b5a88084c1501dfe2054666f088dca863d1e1082da8cb4a732a68b2e985ef9a3",
+    "scripts/prepare_full.py": "aa4b6982ec41a6cce1daba50fa614cf886253cdac6a6fe08baf7e4d171ef95ae",
+    "scripts/cuda_entry.py": "2c9b3c59964d9cced3cd001b372bf521037d548087d6166ef41770ad77e35730",
+    "configs/full_gan_43.json": "d716d8cd482f8c25c24979c9bd375c26a9850d6d44eaaa437eb885a54348ea43",
+    "configs/full_l1_42.json": "02f5291b8fa1612640c172751a6e0ecdb5fbf5091b6885ace8bfb63573a8c279",
+    "configs/full_gan_44.json": "3f315ad6a6300c196e348b8c5e37efe878b7ced8c40dd01df54d902635380749",
+    "configs/full_l1_44.json": "99b372a7154187655debecff2358e58fc6c327e21168f61656bf873ff5ebec0a",
+    "configs/full_gan_42.json": "770ab29f200f36be82c622d5fb810f4b00dae24ca56ea63d1a989ced659e499e",
+    "configs/full_l1_43.json": "92e934e0c218fea98d5927b8ff17dd8dd36e36e7c8db6df6a5d053e1e5c2336f"
+  },
+  "expected_physical_gpu_uuid": "GPU-9c874d13-58de-cee1-a4d2-1dd5e9424425"
+}

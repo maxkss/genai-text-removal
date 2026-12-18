@@ -1,0 +1,14 @@
+{
+  "pid": 2403880,
+  "updated_at": 1797494736.2793424,
+  "status": "completed",
+  "stage": "finished",
+  "completed": [
+    "full_l1_42",
+    "full_gan_42",
+    "full_l1_43",
+    "full_gan_43",
+    "full_l1_44",
+    "full_gan_44"
+  ]
+}

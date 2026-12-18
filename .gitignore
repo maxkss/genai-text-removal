@@ -1,0 +1,10 @@
+.venv/
+.cache/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+/data/
+/runs/
+/pretrained/
+artifacts/*.zip
+artifacts/*.tmp

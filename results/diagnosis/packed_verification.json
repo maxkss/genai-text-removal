@@ -1,0 +1,14 @@
+{
+  "train": {
+    "n": 10000,
+    "sampled_png_packed_equality": true
+  },
+  "val": {
+    "n": 1000,
+    "sampled_png_packed_equality": true
+  },
+  "test": {
+    "n": 1000,
+    "sampled_png_packed_equality": true
+  }
+}

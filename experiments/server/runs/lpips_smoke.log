@@ -1,0 +1,104 @@
+/home/sskang/research/projects/genai_project/.venv/lib/python3.10/site-packages/torchvision/models/_utils.py:208: UserWarning: The parameter 'pretrained' is deprecated since 0.13 and may be removed in the future, please use 'weights' instead.
+  warnings.warn(
+/home/sskang/research/projects/genai_project/.venv/lib/python3.10/site-packages/torchvision/models/_utils.py:223: UserWarning: Arguments other than a weight enum or `None` for 'weights' are deprecated since 0.13 and may be removed in the future. The current behavior is equivalent to passing `weights=AlexNet_Weights.IMAGENET1K_V1`. You can also use `weights=AlexNet_Weights.DEFAULT` to get the most up-to-date weights.
+  warnings.warn(msg)
+Setting up [LPIPS] perceptual loss: trunk [alex], v[0.1], spatial [off]
+Loading model from: /home/sskang/research/projects/genai_project/.venv/lib/python3.10/site-packages/lpips/weights/v0.1/alex.pth
+{
+  "telea": {
+    "all": {
+      "n": 2,
+      "masked_mae": 0.07620155066251755,
+      "masked_psnr": 19.162391624507883,
+      "psnr": 31.803649911904934,
+      "ssim": 0.9593426287174225,
+      "boundary_mae": 0.02513868175446987,
+      "outside_max": 0.0,
+      "roi_lpips": 0.2937685549259186
+    },
+    "ko": {
+      "n": 1,
+      "masked_mae": 0.06008012592792511,
+      "masked_psnr": 21.335420422015645,
+      "psnr": 34.96397864297296,
+      "ssim": 0.9682550430297852,
+      "boundary_mae": 0.025196297094225883,
+      "outside_max": 0.0,
+      "roi_lpips": 0.32408571243286133
+    },
+    "en": {
+      "n": 1,
+      "masked_mae": 0.09232297539710999,
+      "masked_psnr": 16.98936282700012,
+      "psnr": 28.64332118083691,
+      "ssim": 0.9504302144050598,
+      "boundary_mae": 0.02508106641471386,
+      "outside_max": 0.0,
+      "roi_lpips": 0.26345139741897583
+    }
+  },
+  "refiner_l1": {
+    "all": {
+      "n": 2,
+      "masked_mae": 0.06851471960544586,
+      "masked_psnr": 20.060096315681008,
+      "psnr": 32.70135479559218,
+      "ssim": 0.9601601660251617,
+      "boundary_mae": 0.025108609348535538,
+      "outside_max": 0.0,
+      "roi_lpips": 0.2814195901155472
+    },
+    "ko": {
+      "n": 1,
+      "masked_mae": 0.05828983336687088,
+      "masked_psnr": 21.363386717720996,
+      "psnr": 34.9919452414852,
+      "ssim": 0.967811644077301,
+      "boundary_mae": 0.025254715234041214,
+      "outside_max": 0.0,
+      "roi_lpips": 0.3214610815048218
+    },
+    "en": {
+      "n": 1,
+      "masked_mae": 0.07873960584402084,
+      "masked_psnr": 18.756805913641024,
+      "psnr": 30.410764349699168,
+      "ssim": 0.9525086879730225,
+      "boundary_mae": 0.02496250346302986,
+      "outside_max": 0.0,
+      "roi_lpips": 0.24137809872627258
+    }
+  },
+  "refiner_gan": {
+    "all": {
+      "n": 2,
+      "masked_mae": 0.06769955158233643,
+      "masked_psnr": 20.224022356754435,
+      "psnr": 32.865280723998524,
+      "ssim": 0.9604465663433075,
+      "boundary_mae": 0.02515308652073145,
+      "outside_max": 0.0,
+      "roi_lpips": 0.2771133556962013
+    },
+    "ko": {
+      "n": 1,
+      "masked_mae": 0.05878753960132599,
+      "masked_psnr": 21.331625697737397,
+      "psnr": 34.96018398997216,
+      "ssim": 0.967825174331665,
+      "boundary_mae": 0.025248536840081215,
+      "outside_max": 0.0,
+      "roi_lpips": 0.32183313369750977
+    },
+    "en": {
+      "n": 1,
+      "masked_mae": 0.07661156356334686,
+      "masked_psnr": 19.116419015771474,
+      "psnr": 30.770377458024896,
+      "ssim": 0.95306795835495,
+      "boundary_mae": 0.025057636201381683,
+      "outside_max": 0.0,
+      "roi_lpips": 0.23239357769489288
+    }
+  }
+}

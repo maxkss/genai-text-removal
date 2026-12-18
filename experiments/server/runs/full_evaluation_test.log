@@ -1,0 +1,232 @@
+/home/sskang/research/projects/genai_project/.venv/lib/python3.10/site-packages/torchvision/models/_utils.py:208: UserWarning: The parameter 'pretrained' is deprecated since 0.13 and may be removed in the future, please use 'weights' instead.
+  warnings.warn(
+/home/sskang/research/projects/genai_project/.venv/lib/python3.10/site-packages/torchvision/models/_utils.py:223: UserWarning: Arguments other than a weight enum or `None` for 'weights' are deprecated since 0.13 and may be removed in the future. The current behavior is equivalent to passing `weights=AlexNet_Weights.IMAGENET1K_V1`. You can also use `weights=AlexNet_Weights.DEFAULT` to get the most up-to-date weights.
+  warnings.warn(msg)
+Setting up [LPIPS] perceptual loss: trunk [alex], v[0.1], spatial [off]
+Loading model from: /home/sskang/research/projects/genai_project/.venv/lib/python3.10/site-packages/lpips/weights/v0.1/alex.pth
+{
+  "telea": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.08653481322294101,
+      "masked_psnr": 19.689781476782017,
+      "psnr": 31.104665007821463,
+      "ssim": 0.9581122663021088,
+      "boundary_mae": 0.026265870665200055,
+      "outside_max": 0.0,
+      "roi_lpips": 0.17934378273040055
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.08516055927053094,
+      "masked_psnr": 19.741049503873175,
+      "psnr": 31.0890663925315,
+      "ssim": 0.9578428893089295,
+      "boundary_mae": 0.026011672145221383,
+      "outside_max": 0.0,
+      "roi_lpips": 0.1786665907735005
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.08790906717535109,
+      "masked_psnr": 19.638513449690862,
+      "psnr": 31.120263623111423,
+      "ssim": 0.9583816432952881,
+      "boundary_mae": 0.026520069185178727,
+      "outside_max": 0.0,
+      "roi_lpips": 0.18002097468730063
+    }
+  },
+  "refiner_l1_seed42": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.07875133954640477,
+      "masked_psnr": 20.77821115868198,
+      "psnr": 32.19309470478129,
+      "ssim": 0.9603010191917419,
+      "boundary_mae": 0.025335298113757745,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16694330835691654
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.07747365021705628,
+      "masked_psnr": 20.846307142538837,
+      "psnr": 32.19432402430561,
+      "ssim": 0.9600404582023621,
+      "boundary_mae": 0.025096556644886733,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16617426023306325
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.08002902887575328,
+      "masked_psnr": 20.710115174825123,
+      "psnr": 32.19186538525695,
+      "ssim": 0.9605615801811218,
+      "boundary_mae": 0.025574039582628758,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16771235648076982
+    }
+  },
+  "refiner_gan_seed42": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.07971181824011728,
+      "masked_psnr": 20.636095291398693,
+      "psnr": 32.05097883649139,
+      "ssim": 0.9599056477546692,
+      "boundary_mae": 0.025584289284422995,
+      "outside_max": 0.0,
+      "roi_lpips": 0.1653579425304197
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.0783657588828355,
+      "masked_psnr": 20.710972899149578,
+      "psnr": 32.05898979050107,
+      "ssim": 0.9596315301656723,
+      "boundary_mae": 0.02536182093201205,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16471801637858152
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.08105787759739906,
+      "masked_psnr": 20.56121768364781,
+      "psnr": 32.042967882481705,
+      "ssim": 0.9601797653436661,
+      "boundary_mae": 0.025806757636833936,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16599786868225783
+    }
+  },
+  "refiner_l1_seed43": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.07865107580972835,
+      "masked_psnr": 20.80392867335859,
+      "psnr": 32.21881219929391,
+      "ssim": 0.9603196355104446,
+      "boundary_mae": 0.025234029435785486,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16805609992705287
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.07738532248325646,
+      "masked_psnr": 20.875554852364996,
+      "psnr": 32.22357174310801,
+      "ssim": 0.9600478374958038,
+      "boundary_mae": 0.025023956946562977,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16724359206762165
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.07991682913620025,
+      "masked_psnr": 20.732302494352183,
+      "psnr": 32.214052655479804,
+      "ssim": 0.9605914335250855,
+      "boundary_mae": 0.025444101925007998,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16886860778648408
+    }
+  },
+  "refiner_gan_seed43": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.07948400980234147,
+      "masked_psnr": 20.69255710898827,
+      "psnr": 32.10744064444862,
+      "ssim": 0.9597430425286293,
+      "boundary_mae": 0.02532165747275576,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16113260838389395
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.07826172926090658,
+      "masked_psnr": 20.76426670155418,
+      "psnr": 32.11228356423835,
+      "ssim": 0.9594181095361709,
+      "boundary_mae": 0.02511509703239426,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16106810574606062
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.08070629034377634,
+      "masked_psnr": 20.620847516422362,
+      "psnr": 32.102597724658885,
+      "ssim": 0.9600679755210877,
+      "boundary_mae": 0.02552821791311726,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16119711102172732
+    }
+  },
+  "refiner_l1_seed44": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.07838796249916777,
+      "masked_psnr": 20.810141609633302,
+      "psnr": 32.225025152133654,
+      "ssim": 0.9604170392155648,
+      "boundary_mae": 0.02509597475733608,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16690671914140695
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.07705324785038829,
+      "masked_psnr": 20.887129099306495,
+      "psnr": 32.23514600030401,
+      "ssim": 0.9601725877523423,
+      "boundary_mae": 0.02485886087734252,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16616637172037735
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.07972267714794726,
+      "masked_psnr": 20.733154119960105,
+      "psnr": 32.21490430396329,
+      "ssim": 0.9606614906787873,
+      "boundary_mae": 0.025333088637329637,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16764706656243653
+    }
+  },
+  "refiner_gan_seed44": {
+    "all": {
+      "n": 1000,
+      "masked_mae": 0.0795722008398734,
+      "masked_psnr": 20.66949345485389,
+      "psnr": 32.08437698829618,
+      "ssim": 0.9600297077894211,
+      "boundary_mae": 0.02542153684934601,
+      "outside_max": 0.0,
+      "roi_lpips": 0.1654700518795289
+    },
+    "ko": {
+      "n": 500,
+      "masked_mae": 0.07827928411215544,
+      "masked_psnr": 20.737506541567658,
+      "psnr": 32.085523413454354,
+      "ssim": 0.9597251465320588,
+      "boundary_mae": 0.025190801499877125,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16479674171563238
+    },
+    "en": {
+      "n": 500,
+      "masked_mae": 0.08086511756759136,
+      "masked_psnr": 20.601480368140102,
+      "psnr": 32.083230563137995,
+      "ssim": 0.9603342690467834,
+      "boundary_mae": 0.0256522721988149,
+      "outside_max": 0.0,
+      "roi_lpips": 0.16614336204342545
+    }
+  }
+}

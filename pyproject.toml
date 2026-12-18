@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "genai-text-removal"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.9,<3", "numpy", "pillow", "opencv-python-headless", "fonttools", "scikit-image", "matplotlib", "lpips==0.1.4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

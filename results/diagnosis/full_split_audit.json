@@ -1,0 +1,19 @@
+{
+  "samples": 12000,
+  "backgrounds": 6000,
+  "preserved_old_backgrounds": 700,
+  "old_split_preserved": true,
+  "counts": {
+    "('train', 'ko')": 5000,
+    "('train', 'en')": 5000,
+    "('val', 'ko')": 500,
+    "('val', 'en')": 500,
+    "('test', 'ko')": 500,
+    "('test', 'en')": 500
+  },
+  "unique_sentences": {
+    "train": 197,
+    "val": 101,
+    "test": 100
+  }
+}

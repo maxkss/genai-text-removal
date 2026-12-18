@@ -1,0 +1,17 @@
+{
+  "42": {
+    "same_initial_generator": true,
+    "same_controlled_settings": true,
+    "gpu": "0"
+  },
+  "43": {
+    "same_initial_generator": true,
+    "same_controlled_settings": true,
+    "gpu": "0"
+  },
+  "44": {
+    "same_initial_generator": true,
+    "same_controlled_settings": true,
+    "gpu": "0"
+  }
+}

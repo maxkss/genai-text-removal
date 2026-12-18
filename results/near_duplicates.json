@@ -1,0 +1,6 @@
+{
+  "natural_backgrounds": 560,
+  "threshold": 6,
+  "cross_split_candidates": [],
+  "note": "Perceptual screening is not proof that all near-duplicates are absent."
+}

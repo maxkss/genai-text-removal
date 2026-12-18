@@ -1,0 +1,22 @@
+{
+  "data": "data/pilot",
+  "device": "cuda",
+  "seed": 42,
+  "base": 16,
+  "cap": 256,
+  "batch": 16,
+  "epochs": 10,
+  "lr": 0.0002,
+  "adv_weight": 0.001,
+  "amp": true,
+  "train_limit": 1000,
+  "val_limit": 200,
+  "condition": "gan",
+  "out": "runs/ablation_refiner_gan",
+  "architecture": "telea_refiner",
+  "input_mode": "telea",
+  "gradient_weight": 0.1,
+  "workers": 2,
+  "gan_start_epoch": 3,
+  "label": "refiner_gan"
+}

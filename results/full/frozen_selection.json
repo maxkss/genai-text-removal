@@ -1,0 +1,13 @@
+{
+  "checkpoints": {
+    "runs/full_l1_42/best.pt": "be38d45c19c39fb719b0b7daf37aa8269b7a07ab487f07ffad4216b974927d20",
+    "runs/full_gan_42/best.pt": "25346769f8bb01cc3d7e56e28f3bcc83a282a29dc99169729b44da0993a8321f",
+    "runs/full_l1_43/best.pt": "0a96bb67f5487ee881d184bbd0dd7a1b3b2a78665b33b66a2bd7133c6f004eef",
+    "runs/full_gan_43/best.pt": "16e7a25441164ee040d30aac8c7e7ba8acc5a758b8f531792269f826531c0343",
+    "runs/full_l1_44/best.pt": "5c64e4ce5e6226b622aef274129a61ff7dffa81d7db7ee548187ae2a1c3fc71c",
+    "runs/full_gan_44/best.pt": "b954c36f68e15bdaf561031b462864d2d7181462d8d23eb41513eda3f1d201cd"
+  },
+  "selection": "lowest validation masked MAE per seed/condition",
+  "test_used_for_selection": false,
+  "config_frozen": true
+}

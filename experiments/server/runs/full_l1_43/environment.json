@@ -1,0 +1,16 @@
+{
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "gpu_visibility": "0",
+  "gpu": "NVIDIA RTX A6000",
+  "initial_generator_sha256": "68f8ce19ef2ca635b1312c9e741d5540fc01b2bcb2881c242334fd0bcf619e9f",
+  "parameters": 192691,
+  "source_sha256": {
+    "__init__.py": "e5586c9fe0001d2e3f4afc5d782c84e89402d2863be0504647727dbbdeb06a77",
+    "models.py": "23a657e9b85aa8a944ee993dd08c92672be2efd535a9488dfb53a4b79f389590",
+    "dataset.py": "4d074c46e9cdbef186ed61773bd1c955c7ff4a55095c2029cce791d0c6f5e34c",
+    "evaluate.py": "3d9dc53fa37d9cf3757e79b8e56a5df7c8032ba232fd6247afe3bdd404e385ce",
+    "data.py": "98ca85379fae64c48c153f91663d48c79209227af5632a427a426a5ac72d9495",
+    "train.py": "b0482d6aed75a109c6ed1412057abffa80199c7b8f6f644d155c1e4509d89d80"
+  }
+}

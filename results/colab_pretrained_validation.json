@@ -1,0 +1,26 @@
+{
+  "mode": "pretrained",
+  "device": "cpu",
+  "colab_execution": false,
+  "work": "/tmp/colab-pretrained-kyt2v094",
+  "rows": 7000,
+  "passed": true,
+  "validation_scope": "All runtime cells, complete test coverage, finite metrics, exact outside-mask preservation, plots, summaries and ZIP export. Cross-device equality is not asserted.",
+  "numerical_comparison": "Approximate agreement. Initial strict comparison thresholds exceeded; full observed differences retained without altering model or evaluation code.",
+  "max_absolute_sample_difference": {
+    "masked_mae": 8.07642936712094e-06,
+    "masked_psnr": 0.0010893943951444385,
+    "ssim": 1.9073486328125e-06,
+    "roi_lpips": 0.0002456456422805925,
+    "boundary_mae": 1.0840594769009892e-06
+  },
+  "max_absolute_method_mean_difference": {
+    "masked_mae": 2.9721762995205125e-08,
+    "masked_psnr": 9.119546056979289e-06,
+    "ssim": 3.546476368132545e-08,
+    "roi_lpips": 1.1186958756292942e-05,
+    "boundary_mae": 2.350169233875099e-08
+  },
+  "notebook_sha256": "6a404db555ba2d2bac978d75583ae22c60d97418fed3d7ad59f652e1cb3fb6c1",
+  "pretrained_training_calls": 0
+}

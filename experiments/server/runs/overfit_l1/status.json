@@ -1,0 +1,8 @@
+{
+  "status": "completed",
+  "pid": 2396732,
+  "epoch": 60,
+  "step": 240,
+  "best_val_mae": 0.12488749623298645,
+  "seconds": 31.043567270971835
+}

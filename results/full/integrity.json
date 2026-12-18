@@ -1,0 +1,8 @@
+{
+  "checkpoint_hashes": "6/6 matched",
+  "test_rows": 7000,
+  "finite_metrics": true,
+  "outside_mask_exact": true,
+  "runs": "6/6 completed, each 30 epochs and 4710 updates",
+  "test_used_for_selection": false
+}

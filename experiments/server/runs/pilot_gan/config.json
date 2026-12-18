@@ -1,0 +1,19 @@
+{
+  "data": "data/pilot",
+  "device": "cuda",
+  "seed": 42,
+  "base": 32,
+  "cap": 256,
+  "batch": 16,
+  "epochs": 5,
+  "lr": 0.0002,
+  "adv_weight": 0.01,
+  "amp": true,
+  "train_limit": 1000,
+  "val_limit": 200,
+  "condition": "gan",
+  "out": "runs/pilot_gan",
+  "resume": null,
+  "stop_after": null,
+  "manifest_sha256": "177a6dbd34b5e9e28aac9c5bf1fe18dbbb059115586d2387a101fa1ead4809d8"
+}

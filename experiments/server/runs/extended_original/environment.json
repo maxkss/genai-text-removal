@@ -1,0 +1,8 @@
+{
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "gpu_visibility": "GPU-9c874d13-58de-cee1-a4d2-1dd5e9424425",
+  "gpu": "NVIDIA RTX A6000",
+  "initial_generator_sha256": "75963ee2c1791c2b45fcf85dcb2356e09850aa31deb628075b192413c87e1c3b",
+  "parameters": 10192227
+}
