@@ -36,6 +36,17 @@ md(
 
 문자가 합성된 이미지에서 문자 영역을 제거하고 배경을 복원한다. OpenCV Telea를 기준선으로 두고, L1·경계 기울기 손실로 학습한 잔차 보정 모델(A)과 적대적 손실을 추가한 모델(B)을 비교한다. 입력은 RGB 이미지와 합성 문자 마스크이며, 출력은 복원된 RGB 이미지이다.
 
+**본 과제에서 구현·학습한 대상은 A(L1 잔차 보정)와 B(GAN 잔차 보정)이다.** Telea는 OpenCV의 기존 알고리즘을 사용하는 비교 기준선이다. 두 모델은 Telea 결과를 입력으로 받아 배경 복원 잔차를 학습한다.
+
+| 그림·표의 표기 | 역할 | 구현·학습 범위 |
+|---|---|---|
+| **Baseline · Telea** (회색) | 기존 기준선 | OpenCV Telea를 그대로 적용 |
+| **Ours A · L1 refiner** (파랑) | 본 과제 모델 A | 잔차 보정 모델 구현, L1·경계 기울기 손실로 학습 |
+| **Ours B · GAN refiner** (주황) | 본 과제 모델 B | 동일 생성기에 조건부 PatchGAN 학습을 결합 |
+| **Target · Ground truth** | 정답 배경 | 모델 출력과 비교할 원본 이미지 |
+
+본 과제의 작업은 한·영 합성 데이터 구성, 잔차 보정 모델과 학습 파이프라인 구현, 두 손실 조건의 통제 비교 및 정량·정성 평가이다. Telea, U-Net 계열 구조와 PatchGAN은 기존 방법을 활용한다.
+
 실험은 **데이터 구성 → 모델 학습 → 검증 기반 모델 선택 → 테스트 평가 → 결과 분석** 순서로 진행한다. 동일한 배경의 한국어·영어 이미지 쌍으로 언어별 성능을 비교하며, 마스크 내부 오차와 지각 품질을 함께 측정한다.
 
 | 실행 설정 | 데이터(train / val / test) | Epoch | Seed | 용도 |
@@ -56,7 +67,7 @@ import hashlib
 import zipfile
 import time
 
-NOTEBOOK_VERSION = '2026-12-18.5'
+NOTEBOOK_VERSION = '2026-12-18.6'
 print('Notebook version:', NOTEBOOK_VERSION)
 WORK = Path('/content/genai_text_removal').resolve()
 WORK.mkdir(parents=True, exist_ok=True)
@@ -134,7 +145,23 @@ from IPython.display import Markdown
 import cv2
 from PIL import Image
 
-plt.rcParams.update({'figure.dpi': 110, 'axes.spines.top': False, 'axes.spines.right': False})
+plt.rcParams.update({
+    'figure.dpi': 120, 'savefig.dpi': 160, 'font.size': 14,
+    'axes.titlesize': 17, 'axes.titleweight': 'bold', 'axes.labelsize': 14,
+    'xtick.labelsize': 13, 'ytick.labelsize': 13, 'legend.fontsize': 12,
+    'lines.linewidth': 2.2, 'axes.spines.top': False, 'axes.spines.right': False,
+})
+
+# 표와 그림에서 기준선과 본 과제의 두 모델을 같은 이름으로 표시한다.
+MODEL_LABELS = {'telea': 'Baseline · Telea', 'l1': 'Ours A · L1 refiner', 'gan': 'Ours B · GAN refiner'}
+def method_label(name):
+    if name == 'telea':
+        return MODEL_LABELS['telea']
+    for condition in ['l1', 'gan']:
+        if name.startswith(f'refiner_{condition}_seed'):
+            return MODEL_LABELS[condition] + ' · seed ' + name.rsplit('seed', 1)[1]
+    return name
+
 display(pd.DataFrame([{
     'Python': sys.version.split()[0],
     'PyTorch': torch.__version__,
@@ -296,7 +323,7 @@ metadata = pd.DataFrame(records)
 observed = metadata[metadata['split'] == 'test'] if ACTION == 'pretrained' else metadata
 
 # 분할 규모와 관측 대상의 마스크 면적 분포
-fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+fig, axes = plt.subplots(2, 1, figsize=(9, 9))
 counts = metadata.groupby(['split', 'language']).size().unstack(fill_value=0)
 counts.reindex(['train', 'val', 'test']).plot.bar(ax=axes[0], rot=0)
 axes[0].set(title='Dataset manifest', ylabel='Images', xlabel='Split')
@@ -384,7 +411,8 @@ require_ready('가중치 선택 또는 두 조건 학습', *checkpoints)
 print('학습곡선 출처:', '기존 A6000 학습' if ACTION == 'pretrained' else '현재 런타임 학습')
 
 # 학습·검증 오차와 목적함수의 변화
-fig, axes = plt.subplots(2, 2, figsize=(13, 9))
+fig, axes = plt.subplots(4, 1, figsize=(9, 20))
+axes = axes.reshape(2, 2)
 selected_rows = []
 for column, condition in enumerate(['l1', 'gan']):
     for seed in settings['seeds']:
@@ -393,25 +421,25 @@ for column, condition in enumerate(['l1', 'gan']):
         axes[0, column].plot(logs.epoch, logs.val_mae, label=f'val · {seed}')
         axes[0, column].plot(logs.epoch, logs.train_mae, '--', alpha=.6, label=f'train · {seed}')
         axes[0, column].scatter(best.epoch, best.val_mae, marker='*', s=100)
-        axes[1, 0].plot(logs.epoch, logs.train_loss, label=f'{condition} · {seed}')
+        axes[1, 0].plot(logs.epoch, logs.train_loss, label=f'{"Ours A" if condition == "l1" else "Ours B"} · {seed}')
         if condition == 'gan':
             axes[1, 1].plot(logs.epoch, logs.adv, label=f'generator adv · {seed}')
             axes[1, 1].plot(logs.epoch, logs.disc, '--', label=f'discriminator · {seed}')
         selected_rows.append(dict(condition=condition, seed=seed, best_epoch=int(best.epoch),
                                   best_val_mae=best.val_mae, final_train_mae=logs.iloc[-1].train_mae,
                                   train_seconds=logs.train_seconds.sum()))
-    axes[0, column].set(title=f'{condition.upper()}: train / validation', ylabel='Masked MAE')
-axes[1, 0].set(title='Training L1', ylabel='Loss')
-axes[1, 1].set(title='GAN losses', ylabel='Loss')
+    axes[0, column].set(title=MODEL_LABELS[condition], ylabel='Masked MAE')
+axes[1, 0].set(title='Our models: training L1', ylabel='Loss')
+axes[1, 1].set(title='Ours B: GAN losses', ylabel='Loss')
 for ax in axes.flat:
     ax.set_xlabel('Epoch')
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=12)
     ax.grid(alpha=.25)
 fig.tight_layout()
 fig.savefig(OUT / 'learning_curves.png')
 plt.show()
 selected_models = pd.DataFrame(selected_rows)
-display(selected_models)
+display(selected_models.assign(condition=selected_models.condition.map(MODEL_LABELS)))
 selected_models.to_csv(OUT / 'selected_models.csv', index=False)
 print(f'모델 선택 완료 · {len(selected_models)}개 · validation MAE 기준')
 
@@ -457,7 +485,7 @@ evaluation_state = dict(experiment=record, manifest_sha256=sha(DATA/'manifest.js
                         source_sha256={str(p.relative_to(WORK)):sha(p) for p in (WORK/'src').rglob('*.py')},
                         artifacts={name:sha(OUT/name) for name in ['test/per_sample.csv','test/summary.json','test/comparison.jpg']})
 (OUT/'evaluation_complete.json').write_text(json.dumps(evaluation_state,indent=2))
-display(table)
+display(table.rename(index=method_label))
 table.to_csv(OUT / 'method_means.csv')
 '''
 )
@@ -492,29 +520,29 @@ for condition in ['l1','gan']:
     item['mae_delta_ci_low'], item['mae_delta_ci_high'] = np.quantile(draws,[.025,.975])
     summary_rows.append(item)
 summary = pd.DataFrame(summary_rows)
-display(summary)
+display(summary.assign(condition=summary.condition.map(MODEL_LABELS)))
 summary.to_csv(OUT/'condition_summary.csv',index=False)
-display(df.groupby(['method','language'])[metric_names].mean())
-display(df.groupby(['method','background'])[metric_names].mean())
+display(df.assign(method=df.method.map(method_label)).groupby(['method','language'])[metric_names].mean())
+display(df.assign(method=df.method.map(method_label)).groupby(['method','background'])[metric_names].mean())
 
 # 조건별 평균 지표와 배경 bootstrap 신뢰구간
 condition_table = pd.concat([
-    table.loc[['telea']].rename(index={'telea': 'Telea'}),
-    summary.set_index('condition')[metric_names].rename(index={'l1': 'L1', 'gan': 'GAN'})
+    table.loc[['telea']].rename(index={'telea': MODEL_LABELS['telea']}),
+    summary.set_index('condition')[metric_names].rename(index={'l1': MODEL_LABELS['l1'], 'gan': MODEL_LABELS['gan']})
 ])
-fig, axes = plt.subplots(1, 3, figsize=(14, 4))
+fig, axes = plt.subplots(3, 1, figsize=(9, 14))
 for ax, metric in zip(axes, ['masked_mae', 'masked_psnr', 'roi_lpips']):
     condition_table[metric].plot.bar(ax=ax, rot=0, color=['#929aa5', '#2878b5', '#e58a2b'])
-    ax.set_title(metric)
+    ax.set_title({'masked_mae': 'Masked MAE (lower is better)', 'masked_psnr': 'Masked PSNR (higher is better)', 'roi_lpips': 'ROI LPIPS (lower is better)'}[metric])
     ax.set_xlabel('')
     for i, value in enumerate(condition_table[metric]):
-        ax.annotate(f'{value:.4f}', (i, value), ha='center', va='bottom', fontsize=9)
+        ax.annotate(f'{value:.4f}', (i, value), ha='center', va='bottom', fontsize=14, fontweight='bold')
     ax.margins(y=.18)
 fig.tight_layout()
 fig.savefig(OUT / 'condition_metrics.png')
 plt.show()
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+fig, axes = plt.subplots(2, 1, figsize=(10, 10))
 for index, row in summary.iterrows():
     delta = row.masked_mae - table.loc['telea', 'masked_mae']
     axes[0].plot([row.mae_delta_ci_low, row.mae_delta_ci_high], [index, index], linewidth=3)
@@ -522,10 +550,10 @@ for index, row in summary.iterrows():
     names = [f'refiner_{row.condition}_seed{s}' for s in settings['seeds']]
     errors = df[df.method.isin(names)].groupby('id').masked_mae.mean()
     deltas = errors - baseline.masked_mae
-    axes[1].hist(deltas, bins=30, alpha=.55, label=row.condition.upper())
-axes[0].set_yticks(range(len(summary)), summary.condition.str.upper())
-axes[0].set(title='MAE difference: background bootstrap 95% CI', xlabel='Model − Telea')
-axes[1].set(title='Per-image MAE difference', xlabel='Model − Telea', ylabel='Images')
+    axes[1].hist(deltas, bins=30, alpha=.55, label=MODEL_LABELS[row.condition])
+axes[0].set_yticks(range(len(summary)), summary.condition.map(MODEL_LABELS))
+axes[0].set(title='Our models vs baseline: MAE difference (95% CI)', xlabel='Our model MAE − Baseline Telea MAE')
+axes[1].set(title='Per-image MAE difference', xlabel='Our model MAE − Baseline Telea MAE', ylabel='Images')
 for ax in axes:
     ax.axvline(0, color='black', linestyle='--', linewidth=1)
 axes[1].legend()
@@ -533,7 +561,7 @@ fig.tight_layout()
 fig.savefig(OUT / 'improvement_distribution.png')
 plt.show()
 
-fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+fig, axes = plt.subplots(2, 1, figsize=(8, 13))
 
 # 대각선 아래의 점은 Telea보다 오차가 줄어든 이미지다. 축 범위를 같게 두어 개선 방향을 읽는다.
 for ax, condition in zip(axes, ['l1', 'gan']):
@@ -542,7 +570,7 @@ for ax, condition in zip(axes, ['l1', 'gan']):
     ax.scatter(baseline.masked_mae, errors, s=12, alpha=.4)
     upper = max(baseline.masked_mae.max(), errors.max()) * 1.05
     ax.plot([0, upper], [0, upper], '--', color='black', linewidth=1)
-    ax.set(title=condition.upper(), xlabel='Telea MAE', ylabel='Model MAE', xlim=(0, upper), ylim=(0, upper))
+    ax.set(title=MODEL_LABELS[condition], xlabel='Baseline · Telea MAE', ylabel='Our model MAE', xlim=(0, upper), ylim=(0, upper))
     ax.set_aspect('equal')
 fig.tight_layout()
 fig.savefig(OUT / 'per_image_comparison.png')
@@ -555,7 +583,9 @@ md(
 )
 code('''df, table, metric_names = completed_test_results()
 baseline = df[df.method == 'telea'].set_index('id')
-display(DisplayImage(filename=str(OUT/'test/comparison.jpg'), width=1400))
+# 표본별 패널을 따로 표시해 여러 모델을 한 줄로 축소할 때 생기는 글자 뭉개짐을 줄인다.
+for panel_path in sorted((OUT / 'test').glob('comparison_[0-9][0-9].jpg'))[:2]:
+    display(DisplayImage(filename=str(panel_path), width=1000))
 
 # 실제 출력으로 확대 비교: 첫 seed, 첫 테스트 샘플
 from PIL import Image
@@ -566,20 +596,22 @@ sample = TextDataset(DATA, 'test')[0]
 src = sample['source'].permute(1,2,0).numpy()
 mask = sample['mask'][0].numpy()
 telea = cv2.inpaint(np.uint8(np.rint(src*255)), np.uint8(mask*255), 3, cv2.INPAINT_TELEA)/255.
-images = {'source':src, 'Telea':telea}
+images = {'Input · Text image':src, MODEL_LABELS['telea']:telea}
 for condition in ['l1','gan']:
     ck = torch.load(run_folder(condition, settings["seeds"][0])/'best.pt', map_location=DEVICE, weights_only=False)
     model = build_generator(ck['config']).to(DEVICE).eval(); model.load_state_dict(ck['model'])
     x = torch.cat([torch.from_numpy(telea.astype('float32')).permute(2,0,1),sample['mask']])[None].to(DEVICE)
     with torch.no_grad():
         pred = model(x)[0].cpu()
-    images[condition] = composite(sample['source'],pred,sample['mask']).permute(1,2,0).numpy()
-images['target'] = sample['target'].permute(1,2,0).numpy()
+    images[MODEL_LABELS[condition]] = composite(sample['source'],pred,sample['mask']).permute(1,2,0).numpy()
+images['Target · Ground truth'] = sample['target'].permute(1,2,0).numpy()
 y,x = np.where(mask>0)
 y0,y1=max(0,y.min()-16),min(256,y.max()+17)
 x0,x1=max(0,x.min()-16),min(256,x.max()+17)
-fig, axes = plt.subplots(1,len(images),figsize=(15,4))
-for ax,(name,arr) in zip(axes,images.items()):
+fig, axes = plt.subplots(3, 2, figsize=(11, 12))
+for ax in axes.flat:
+    ax.axis('off')
+for ax,(name,arr) in zip(axes.flat,images.items()):
     ax.imshow(arr[y0:y1,x0:x1]); ax.set_title(name); ax.axis('off')
 fig.tight_layout(); fig.savefig(OUT/'detail_comparison.png'); plt.show()
 for condition in ['l1','gan']:
@@ -607,14 +639,14 @@ paragraphs = [f"이번 실행: 테스트 이미지 {df['id'].nunique():,}장, �
 for _, row in report_summary.iterrows():
     direction = '감소' if row.mae_improvement_percent >= 0 else '증가'
     paragraphs.append(
-        f"- **{row.condition.upper()}**: masked MAE {row.masked_mae:.6f}, "
+        f"- **{MODEL_LABELS[row.condition]}**: masked MAE {row.masked_mae:.6f}, "
         f"Telea 대비 {abs(row.mae_improvement_percent):.2f}% {direction}. "
         f"PSNR {row.masked_psnr:.3f} dB, ROI LPIPS {row.roi_lpips:.5f}. "
         f"MAE 차이의 95% 구간은 [{row.mae_delta_ci_low:.6f}, {row.mae_delta_ci_high:.6f}]이다."
     )
-best_pixel = report_summary.loc[report_summary.masked_mae.idxmin(), 'condition'].upper()
-best_perceptual = report_summary.loc[report_summary.roi_lpips.idxmin(), 'condition'].upper()
-paragraphs.append(f"학습 조건 중 평균 MAE가 가장 낮은 조건은 **{best_pixel}**, 평균 LPIPS가 가장 낮은 조건은 **{best_perceptual}**이다.")
+best_pixel = report_summary.loc[report_summary.masked_mae.idxmin(), 'condition']
+best_perceptual = report_summary.loc[report_summary.roi_lpips.idxmin(), 'condition']
+paragraphs.append(f"학습 조건 중 평균 MAE가 가장 낮은 조건은 **{MODEL_LABELS[best_pixel]}**, 평균 LPIPS가 가장 낮은 조건은 **{MODEL_LABELS[best_perceptual]}**이다.")
 interpretation = chr(10).join(paragraphs)
 display(Markdown(interpretation))
 (OUT / 'interpretation.md').write_text(interpretation)

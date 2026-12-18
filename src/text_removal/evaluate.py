@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from skimage.metrics import structural_similarity
 from .dataset import TextDataset
 from .data import sha
@@ -150,16 +150,44 @@ def evaluate(
                 )
             )
         if i < 8:
+            # 각 방법을 3열로 배치해 본 과제 모델과 기준선의 제목을 읽을 수 있게 한다.
             images = [src, np.repeat(mask[..., None], 3, 2), *preds.values(), target]
-            panel = Image.new('RGB', (256 * len(images), 280), 'white')
+            names = [
+                'Input · Text image',
+                'Input · Mask',
+                *preds,
+                'Target · Ground truth',
+            ]
+            tile_width, tile_height = 320, 382
+            columns = 3
+            panel = Image.new(
+                'RGB',
+                (columns * tile_width, math.ceil(len(images) / columns) * tile_height),
+                'white',
+            )
             draw = ImageDraw.Draw(panel)
-            for j, (name, arr) in enumerate(
-                zip(['source', 'mask', *preds, 'target'], images)
-            ):
-                panel.paste(
-                    Image.fromarray(np.uint8(np.clip(arr, 0, 1) * 255)), (256 * j, 24)
+            from matplotlib import font_manager
+
+            font = ImageFont.truetype(font_manager.findfont('DejaVu Sans'), 20)
+            for j, (name, arr) in enumerate(zip(names, images)):
+                title, color = name, '#303740'
+                if name == 'telea':
+                    title, color = 'Baseline · Telea', '#606975'
+                elif name.startswith('refiner_l1_seed'):
+                    title, color = 'Ours A · L1 refiner', '#2878b5'
+                elif name.startswith('refiner_gan_seed'):
+                    title, color = 'Ours B · GAN refiner', '#b96209'
+                x, y = (j % columns) * tile_width, (j // columns) * tile_height
+                draw.text((x + 8, y + 6), title, fill=color, font=font)
+                detail = f"sample {i + 1} · {r['language']}"
+                if name.startswith('refiner_'):
+                    detail += ' · seed ' + name.rsplit('seed', 1)[1]
+                draw.text((x + 8, y + 32), detail, fill=color, font=font)
+                tile = Image.fromarray(np.uint8(np.clip(arr, 0, 1) * 255)).resize(
+                    (320, 320)
                 )
-                draw.text((j * 256 + 5, 5), name, fill='black')
+                panel.paste(tile, (x, y + 62))
+            panel.save(out / f'comparison_{i + 1:02d}.jpg', quality=95)
             panels.append(panel)
         if (i + 1) % max(1, len(ds) // 20) == 0 or i + 1 == len(ds):
             elapsed = time.perf_counter() - started
@@ -211,9 +239,11 @@ def evaluate(
             indent=2,
         )
     )
-    sheet = Image.new('RGB', (panels[0].width, len(panels) * 280))
-    for i, p in enumerate(panels):
-        sheet.paste(p, (0, 280 * i))
+    sheet = Image.new('RGB', (panels[0].width, sum(p.height for p in panels)))
+    offset = 0
+    for p in panels:
+        sheet.paste(p, (0, offset))
+        offset += p.height
     sheet.save(out / 'comparison.jpg')
     print(
         f'Evaluation complete: {len(rows):,} rows · {time.perf_counter() - started:.1f}s',

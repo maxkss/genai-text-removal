@@ -3,10 +3,10 @@
   "device": "cpu",
   "colab_execution": false,
   "passed": true,
-  "work": "/tmp/colab-audit-train-zfoxbm4t",
+  "work": "/tmp/colab-audit-train-55v3cytu",
   "rows": 48,
-  "seconds": 66.6604659166187,
-  "notebook_sha256": "8cce7814d382f75f82d609a189f60de871103882660d29d2d87f2ea3a0923542",
+  "seconds": 40.79755184520036,
+  "notebook_sha256": "91e84b4042162f3f375dde096ae3dd0baf33022ba31780dc79aeee478e6735ac",
   "executed_cells": [
     "cell-001",
     "cell-003",
